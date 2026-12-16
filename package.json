@@ -34,9 +34,9 @@
     "build": "vite build --config canvas/vite.config.ts",
     "start": "tsx backend/src/main.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/schema.test.ts tests/graph.test.ts tests/providers.test.ts tests/compose.test.ts tests/adapters.test.ts tests/review-fixes.test.ts tests/workflow.test.ts",
-    "test:unit": "tsx --test tests/schema.test.ts tests/graph.test.ts tests/providers.test.ts tests/compose.test.ts tests/adapters.test.ts tests/review-fixes.test.ts",
-    "test:e2e": "tsx --test tests/workflow.test.ts"
+    "test": "tsx --test tests/schema.test.ts tests/graph.test.ts tests/providers.test.ts tests/compose.test.ts tests/adapters.test.ts tests/review-fixes.test.ts tests/publish.test.ts tests/demo.test.ts tests/workflow.test.ts",
+    "test:unit": "tsx --test tests/schema.test.ts tests/graph.test.ts tests/providers.test.ts tests/compose.test.ts tests/adapters.test.ts tests/review-fixes.test.ts tests/publish.test.ts",
+    "test:e2e": "tsx --test tests/demo.test.ts tests/workflow.test.ts"
   },
   "dependencies": {
     "@fastify/static": "^8.0.0",

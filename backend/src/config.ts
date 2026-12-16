@@ -30,6 +30,8 @@ export interface AppConfig {
   dbPath: string;
   assetsDir: string;
   exportsDir: string;
+  /** 发布包输出目录（data/publish/<publish_record_id>/） */
+  publishDir: string;
   tmpDir: string;
   secretsPath: string;
   canvasDistDir: string;
@@ -70,6 +72,7 @@ export function loadConfig(options: LoadConfigOptions = {}): AppConfig {
     dbPath: path.join(dataDir, 'lumenrealm.db'),
     assetsDir: path.join(dataDir, 'assets'),
     exportsDir: path.join(dataDir, 'exports'),
+    publishDir: path.join(dataDir, 'publish'),
     tmpDir: path.join(dataDir, 'tmp'),
     secretsPath: path.join(dataDir, 'secrets.json'),
     canvasDistDir: path.join(repoRoot, 'canvas', 'dist'),
@@ -81,7 +84,7 @@ export function loadConfig(options: LoadConfigOptions = {}): AppConfig {
 }
 
 export function ensureDataDirs(config: AppConfig): void {
-  for (const dir of [config.dataDir, config.assetsDir, config.exportsDir, config.tmpDir]) {
+  for (const dir of [config.dataDir, config.assetsDir, config.exportsDir, config.publishDir, config.tmpDir]) {
     fs.mkdirSync(dir, { recursive: true });
   }
 }

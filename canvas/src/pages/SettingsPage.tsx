@@ -241,6 +241,43 @@ export function SettingsPage() {
       {error && <div className="error-bar" style={{ marginBottom: 10 }}>{error}</div>}
       {notice && <div className="notice-bar" style={{ marginBottom: 10 }} onClick={() => setNotice('')}>{notice}</div>}
 
+      {(() => {
+        const checks: Array<{ level: 'ok' | 'warn' | 'info'; text: string }> = [];
+        if (info) {
+          checks.push(info.resolvedFfmpegPath ? { level: 'ok', text: `ffmpeg 可用：${info.resolvedFfmpegPath}` } : { level: 'warn', text: '未解析到 ffmpeg：合成导出与剪映草稿 MP4 需要安装 ffmpeg 或在下方填写路径（可用 Mock 先体验界面）。' });
+        }
+        for (const kind of ['image', 'video', 'tts'] as const) {
+          const cur = defaults[kind];
+          const provider = providers.find((p) => p.id === cur?.providerId);
+          if (!provider) {
+            checks.push({ level: 'info', text: `${KIND_LABEL[kind]}：未设置真实渠道，使用内置 Mock（离线可用，零费用）` });
+          } else if (!provider.enabled) {
+            checks.push({ level: 'warn', text: `${KIND_LABEL[kind]}：默认渠道「${provider.displayName}」已停用，会回退 Mock` });
+          } else if (provider.requiresApiKey && !provider.hasApiKey) {
+            checks.push({ level: 'warn', text: `${KIND_LABEL[kind]}：「${provider.displayName}」未配置 API Key，调用会失败` });
+          } else {
+            checks.push({ level: 'ok', text: `${KIND_LABEL[kind]}：${provider.displayName}${cur?.modelId ? ` / ${cur.modelId}` : ''}` });
+          }
+        }
+        const missingKey = providers.filter((p) => p.enabled && p.requiresApiKey && !p.hasApiKey);
+        if (missingKey.length > 0) checks.push({ level: 'warn', text: `已启用但缺少密钥的渠道：${missingKey.map((p) => p.displayName).join('、')}（不影响使用 Mock 与其它渠道）` });
+        const enabledReal = providers.filter((p) => p.enabled && p.id !== 'mock');
+        if (enabledReal.length === 0) checks.push({ level: 'info', text: '当前未启用真实模型渠道：全流程走 Mock，可离线体验完整流程。' });
+        return (
+          <div className="card col gap-4" style={{ marginBottom: 4 }}>
+            <div className="row between">
+              <strong style={{ fontSize: 13 }}>本地配置检查</strong>
+              <span className="dim small">本机运行，密钥只保存在 data/secrets.json</span>
+            </div>
+            {checks.map((c, i) => (
+              <div key={i} className={`small ${c.level === 'ok' ? 'config-ok' : c.level === 'warn' ? 'config-warn' : 'muted'}`}>
+                {c.level === 'ok' ? '✓' : c.level === 'warn' ? '⚠' : 'ℹ'} {c.text}
+              </div>
+            ))}
+          </div>
+        );
+      })()}
+
       <div className="section-title">默认模型（新建节点的初始选择，也可在节点上单独覆盖）</div>
       <div className="card col gap-12">
         {(['image', 'video', 'tts'] as const).map((kind) => {

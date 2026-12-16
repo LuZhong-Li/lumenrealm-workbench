@@ -136,6 +136,8 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext): vo
 
   app.delete('/api/projects/:id', async (req) => {
     const id = parseIdParam((req.params as any).id);
+    // 先清理发布包目录再删项目（发布记录随项目级联删除）
+    ctx.publish.removeProjectPackages(id);
     if (!deleteProject(db, id)) throw notFound('项目');
     return { ok: true };
   });

@@ -1,6 +1,7 @@
 import { CanvasEditor } from '../workspace/CanvasEditor.tsx';
 import { Inspector } from '../workspace/Inspector.tsx';
 import { ProjectTree } from '../workspace/ProjectTree.tsx';
+import { PublishView } from '../workspace/PublishView.tsx';
 import { TaskDock } from '../workspace/TaskDock.tsx';
 import { TimelineView } from '../workspace/TimelineView.tsx';
 import { useWorkspace, WorkspaceProvider } from '../workspace/WorkspaceContext.tsx';
@@ -46,6 +47,9 @@ function Workspace() {
           <button className={`ws-tab ${ws.tab === 'timeline' ? 'active' : ''}`} onClick={() => ws.setTab('timeline')}>
             时间线
           </button>
+          <button className={`ws-tab ${ws.tab === 'publish' ? 'active' : ''}`} onClick={() => ws.setTab('publish')}>
+            发布
+          </button>
         </div>
         <span className="grow" />
         {activeCount > 0 && <span className="status running">进行中 {activeCount}</span>}
@@ -70,6 +74,8 @@ function Workspace() {
               <CanvasEditor />
               <TaskDock />
             </>
+          ) : ws.tab === 'publish' ? (
+            <PublishView />
           ) : (
             <TimelineView />
           )}

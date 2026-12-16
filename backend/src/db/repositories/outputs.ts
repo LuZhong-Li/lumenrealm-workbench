@@ -101,8 +101,10 @@ export interface PublishRecord {
   tags: string[];
   videoAssetId: string | null;
   exportId: string | null;
+  coverAssetId: string | null;
   status: 'draft' | 'package_ready' | 'awaiting_confirm' | 'published' | 'failed' | 'canceled';
   packagePath: string | null;
+  warnings: string[];
   externalUrl: string | null;
   scheduledAt: string | null;
   publishedAt: string | null;
@@ -113,13 +115,25 @@ export interface PublishRecord {
 
 export function createPublishRecord(
   db: Db,
-  input: { projectId: string; episodeId?: string | null; platform: string; accountAlias?: string; title?: string; description?: string; tags?: string[]; videoAssetId?: string | null; exportId?: string | null },
+  input: {
+    projectId: string;
+    episodeId?: string | null;
+    platform: string;
+    accountAlias?: string;
+    title?: string;
+    description?: string;
+    tags?: string[];
+    videoAssetId?: string | null;
+    exportId?: string | null;
+    coverAssetId?: string | null;
+    scheduledAt?: string | null;
+  },
 ): PublishRecord {
   const id = newId('pub');
   const now = nowIso();
   db.prepare(
-    `INSERT INTO publish_records (id, project_id, episode_id, platform, account_alias, title, description, tags_json, video_asset_id, export_id, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`,
+    `INSERT INTO publish_records (id, project_id, episode_id, platform, account_alias, title, description, tags_json, video_asset_id, export_id, cover_asset_id, scheduled_at, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`,
   ).run(
     id,
     input.projectId,
@@ -131,6 +145,8 @@ export function createPublishRecord(
     toJson(input.tags ?? [], []),
     input.videoAssetId ?? null,
     input.exportId ?? null,
+    input.coverAssetId ?? null,
+    input.scheduledAt || null,
     now,
     now,
   );
@@ -155,8 +171,10 @@ export function updatePublishRecord(db: Db, id: string, patch: Partial<Omit<Publ
     tags: 'tags_json',
     videoAssetId: 'video_asset_id',
     exportId: 'export_id',
+    coverAssetId: 'cover_asset_id',
     status: 'status',
     packagePath: 'package_path',
+    warnings: 'warnings_json',
     externalUrl: 'external_url',
     scheduledAt: 'scheduled_at',
     publishedAt: 'published_at',
@@ -171,6 +189,11 @@ export function updatePublishRecord(db: Db, id: string, patch: Partial<Omit<Publ
     updateColumns(db, 'publish_records', id, cols);
   }
   return getPublishRecord(db, id);
+}
+
+export function deletePublishRecord(db: Db, id: string): boolean {
+  const res = db.prepare('DELETE FROM publish_records WHERE id = ?').run(id);
+  return Number(res.changes) > 0;
 }
 
 // ---------- Provider 配置与应用设置 ----------

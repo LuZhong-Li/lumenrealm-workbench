@@ -4,6 +4,23 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-17
+
+### Added
+
+- **发布流程（半自动）**：新增 `adapters/src/publish`（平台预设：通用 / 抖音 / 小红书 / 视频号 / B 站，均为本地经验预设；发布前元数据检查 error/warning；发布包打包 video / cover / publish.json / 文案.txt / 发布检查清单.txt）与后端发布服务、路由：`GET /api/publish-platforms`、`/api/projects/:id/publish-records`（列表/新建）、`/api/publish-records/:id`（详情/编辑/删除）、`/package`、`/await-confirm`、`/confirm`、`/fail`、`/cancel`、`/reopen` 及发布包单文件安全下载（限定目录、防路径穿越、附件类型加沙箱 CSP）。状态机 `draft → package_ready → awaiting_confirm → published`，支持 failed / canceled 与 reopen；未指定封面时尝试从成片抽帧，抽帧失败明确写入警告，不伪装成功。**不登录任何平台、不保存账号凭据、不自动上传**。
+- **一键示例项目**：`POST /api/demo-projects` 零配置创建「示例 · 霓虹夜行」（角色卡 + 2 镜头 + 画布 8 节点 4 连线 + 时间线）；默认用内置 Mock 顺序生成 6 步并导出 1 步 MP4，返回每步状态；`autoRun=false` 仅建结构。
+- **数据库迁移 002**：`publish_records` 增加 `cover_asset_id` 与 `warnings_json`。
+- **前端发布页**：工作台新增「发布」tab（`PublishView`）：发布记录列表、新建 / 编辑表单（平台、标题、简介、标签、账号备注、成片来源：导出任务或视频素材、封面素材、计划时间、所属分集）、发布前检查清单、平台预设提示、成片预览、状态流转操作、发布包文件列表（下载 / 查看、一键复制文案）、作品链接填写。
+- **时间线导出增强**：成功导出 MP4 后提供「⤓ 下载成片」与「发布此成片 →」（携带导出 id 跳转发布页并预选）。
+- **项目列表体验**：首页新增「✨ 一键示例项目」入口（完成后直达时间线）、项目卡片增加归档 / 取消归档与删除（删除时清理发布包目录）；设置页新增「本地配置检查」（ffmpeg、各类型默认模型、缺密钥提醒、Mock 离线提示）。
+- **测试**：新增 `tests/publish.test.ts` 与 `tests/demo.test.ts`，全部测试 35 → 39 项；`test:unit` / `test:e2e` 脚本同步。
+
+### Changed
+
+- 素材引用保护覆盖发布封面（`cover_asset_id`）；删除项目时先清理该项目的全部发布包目录再级联删除记录。
+- 发布记录接口从 `routes/outputs.ts` 迁移到独立 `routes/publish.ts` 并扩展校验（平台枚举、成片素材类型、封面必须为图片、导出任务归属、计划时间格式）。
+
 ## [0.1.1] - 2026-12-17
 
 ### Added
@@ -49,5 +66,6 @@
 - Issue 模板、PR 模板、贡献指南（`CONTRIBUTING.md`）、安全策略（`SECURITY.md`）、`.editorconfig`。
 - 以 [MIT License](./LICENSE) 开源；清理本机私有路径与个人配置说明。
 
+[0.2.0]: https://github.com/LuZhong-Li/lumenrealm-workbench/releases/tag/v0.2.0
 [0.1.1]: https://github.com/LuZhong-Li/lumenrealm-workbench/releases/tag/v0.1.1
 [0.1.0]: https://github.com/LuZhong-Li/lumenrealm-workbench/releases/tag/v0.1.0

@@ -89,7 +89,9 @@ export function assetReferences(db: Db, assetId: string): AssetReferences {
   const takes = count('SELECT COUNT(*) AS c FROM takes WHERE asset_id = ?');
   const characterAssets = count('SELECT COUNT(*) AS c FROM character_assets WHERE asset_id = ?');
   const exportsCount = count('SELECT COUNT(*) AS c FROM exports WHERE output_asset_id = ?');
-  const publishRecords = count('SELECT COUNT(*) AS c FROM publish_records WHERE video_asset_id = ?');
+  const publishRecords = Number(
+    (db.prepare('SELECT COUNT(*) AS c FROM publish_records WHERE video_asset_id = ? OR cover_asset_id = ?').get(assetId, assetId) as { c: number }).c,
+  );
   return { takes, characterAssets, exports: exportsCount, publishRecords, total: takes + characterAssets + exportsCount + publishRecords };
 }
 

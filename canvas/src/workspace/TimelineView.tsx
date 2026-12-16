@@ -51,8 +51,20 @@ function ExportRow({ job }: { job: ExportJob }) {
             <div className="muted">
               {job.target === 'mp4' ? '成片已导出并入库素材库' : '剪映草稿已生成（draft_content.json + 素材目录）'}
             </div>
-            <div className="mono dim" style={{ wordBreak: 'break-all' }}>
-              {job.outputPath}
+            <div className="row row-wrap">
+              {job.target === 'mp4' && job.outputAssetId && (
+                <a className="btn small" href={assetUrl(job.outputAssetId)} download={`成片-${job.id.slice(-6)}.mp4`}>
+                  ⤓ 下载成片
+                </a>
+              )}
+              {job.target === 'mp4' && job.outputAssetId && (
+                <button className="btn small primary" onClick={() => ws.openPublish(job.id)}>
+                  发布此成片 →
+                </button>
+              )}
+              <span className="mono dim" style={{ wordBreak: 'break-all' }}>
+                {job.outputPath}
+              </span>
             </div>
           </div>
         </div>

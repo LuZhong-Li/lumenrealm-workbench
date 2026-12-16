@@ -39,7 +39,7 @@ export async function api<T = any>(
   method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
   url: string,
   payload?: unknown,
-): Promise<{ status: number; body: T }> {
+): Promise<{ status: number; body: T; headers: Record<string, string | string[] | number | undefined> }> {
   const res = await app.inject({ method, url, payload: payload as any });
   let body: any = null;
   try {
@@ -47,5 +47,5 @@ export async function api<T = any>(
   } catch {
     body = res.body;
   }
-  return { status: res.statusCode, body };
+  return { status: res.statusCode, body, headers: res.headers };
 }

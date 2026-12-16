@@ -216,6 +216,78 @@ export interface ProviderDefaults {
   tts?: { providerId: string; modelId?: string };
 }
 
+export type PublishStatus = 'draft' | 'package_ready' | 'awaiting_confirm' | 'published' | 'failed' | 'canceled';
+
+export interface PublishRecord {
+  id: string;
+  projectId: string;
+  episodeId: string | null;
+  platform: string;
+  platformName?: string;
+  accountAlias: string;
+  title: string;
+  description: string;
+  tags: string[];
+  videoAssetId: string | null;
+  exportId: string | null;
+  coverAssetId: string | null;
+  status: PublishStatus;
+  packagePath: string | null;
+  warnings: string[];
+  externalUrl: string | null;
+  scheduledAt: string | null;
+  publishedAt: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublishPlatformPreset {
+  id: string;
+  displayName: string;
+  titleMaxChars: number;
+  descriptionMaxChars: number;
+  maxTags: number;
+  tagMaxChars: number;
+  videoHint: string;
+  tips: string[];
+}
+
+export interface PublishCheckItem {
+  level: 'error' | 'warning' | 'info';
+  field?: string;
+  message: string;
+}
+
+export interface PublishFileInfo {
+  name: string;
+  size: number;
+  kind: 'video' | 'cover' | 'json' | 'text' | 'other';
+  mimeType: string;
+}
+
+export interface PublishDetail {
+  record: PublishRecord;
+  platform: PublishPlatformPreset;
+  platforms: PublishPlatformPreset[];
+  package: { dir: string; files: PublishFileInfo[] } | null;
+  checklist: PublishCheckItem[];
+  video: { assetId: string; source: 'export' | 'videoAsset'; width: number | null; height: number | null; durationMs: number | null; byteSize: number } | null;
+  videoError: string | null;
+  coverAsset: { id: string; width: number | null; height: number | null; originalName: string | null } | null;
+}
+
+export interface DemoCreateResult {
+  project: Project;
+  episodeId: string;
+  compositionId: string;
+  nodes: { character: string; prompt: string };
+  steps: Array<{ name: string; kind: 'generation' | 'export'; id: string | null; status: string; message?: string }>;
+  exportId: string | null;
+  exportStatus: string | null;
+  exportError: string | null;
+}
+
 export interface ProjectDetail {
   project: Project;
   episodes: Array<Episode & { shots: Shot[] }>;

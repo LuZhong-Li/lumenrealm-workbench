@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, errorMessage, formatTime, type Project } from '../api.ts';
+import { api, errorMessage, formatTime, type DemoCreateResult, type Project } from '../api.ts';
 import { Modal } from '../components.tsx';
 import { useNavigate } from '../router.tsx';
 
@@ -10,7 +10,10 @@ export function ProjectsPage() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [showArchived, setShowArchived] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [demoBusy, setDemoBusy] = useState(false);
+  const [itemBusy, setItemBusy] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [form, setForm] = useState({ name: '', description: '', aspectRatio: '16:9' });
   const [busy, setBusy] = useState(false);
 
@@ -27,6 +30,53 @@ export function ProjectsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const createDemo = async () => {
+    setDemoBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const demo = await api.post<DemoCreateResult>('/api/demo-projects', { autoRun: true });
+      try {
+        sessionStorage.setItem('lumenrealm:nextTab', demo.exportId ? 'timeline' : 'canvas');
+      } catch {
+        /* ignore */
+      }
+      setNotice('示例项目已创建：角色卡 → 分镜 → 生图 → 生视频 → 配音 → 成片导出完整跑通。');
+      navigate(`/projects/${demo.project.id}`);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setDemoBusy(false);
+    }
+  };
+
+  const archiveProject = async (p: Project) => {
+    setItemBusy(p.id);
+    setError('');
+    try {
+      await api.patch(`/api/projects/${p.id}`, { archived: !p.archivedAt });
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setItemBusy(null);
+    }
+  };
+
+  const deleteProject = async (p: Project) => {
+    if (!confirm(`删除项目「${p.name}」？分集、镜头、画布节点、发布记录与发布包目录都会被清理，操作不可撤销。`)) return;
+    setItemBusy(p.id);
+    setError('');
+    try {
+      await api.del(`/api/projects/${p.id}`);
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setItemBusy(null);
+    }
+  };
 
   const create = async () => {
     if (!form.name.trim()) {
@@ -53,17 +103,21 @@ export function ProjectsPage() {
           <h1 className="page-title">项目</h1>
           <div className="muted small">每个项目是一个独立作品空间：画布、分集、角色卡、时间线与素材都归属项目</div>
         </div>
-        <div className="row">
+        <div className="row row-wrap">
           <label className="row small muted" style={{ cursor: 'pointer' }}>
             <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> 显示已归档
           </label>
+          <button className="btn" disabled={demoBusy} onClick={() => void createDemo()} title="用内置离线 Mock 模型创建示例并自动导出一版 MP4，零配置、零费用">
+            {demoBusy ? '示例生成中…' : '✨ 一键示例项目'}
+          </button>
           <button className="btn primary" onClick={() => setCreating(true)}>
             ＋ 新建项目
           </button>
         </div>
       </div>
 
-      {error && <div className="error-bar" style={{ marginBottom: 12 }}>{error}</div>}
+      {error && <div className="error-bar" style={{ marginBottom: 12 }} onClick={() => setError('')}>{error}</div>}
+      {notice && <div className="notice-bar" style={{ marginBottom: 12 }} onClick={() => setNotice('')}>{notice}</div>}
 
       {projects.length === 0 ? (
         <div className="card empty">还没有项目。点击右上角「新建项目」，从角色卡与第一个镜头开始。</div>
@@ -86,7 +140,31 @@ export function ProjectsPage() {
                 <span className="chip">{p.shotCount ?? 0} 镜头</span>
                 <span className="chip">{p.characterCount ?? 0} 角色</span>
               </div>
-              <div className="dim small">更新于 {formatTime(p.updatedAt)}</div>
+              <div className="row between small">
+                <span className="dim">更新于 {formatTime(p.updatedAt)}</span>
+                <span className="row gap-4">
+                  <button
+                    className="btn small ghost"
+                    disabled={itemBusy === p.id}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void archiveProject(p);
+                    }}
+                  >
+                    {p.archivedAt ? '取消归档' : '归档'}
+                  </button>
+                  <button
+                    className="btn small ghost danger"
+                    disabled={itemBusy === p.id}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void deleteProject(p);
+                    }}
+                  >
+                    删除
+                  </button>
+                </span>
+              </div>
             </div>
           ))}
         </div>

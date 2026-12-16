@@ -1,8 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../context.ts';
-import { getAsset } from '../db/repositories/canvas.ts';
-import { createComposition, createPublishRecord, deleteComposition, getComposition, getExport, insertExport, listCompositions, listExports, listPublishRecords, updateComposition } from '../db/repositories/outputs.ts';
+import { createComposition, deleteComposition, getComposition, getExport, insertExport, listCompositions, listExports, updateComposition } from '../db/repositories/outputs.ts';
 import { getEpisode, getProject } from '../db/repositories/projects.ts';
 import { badRequest, notFound } from '../errors.ts';
 import { buildCompositionDataFromEpisode } from '../services/compose.ts';
@@ -37,17 +36,6 @@ const exportCreateSchema = z.object({
   compositionId: z.string().min(1).optional(),
   target: z.enum(['mp4', 'jianying_draft']),
   burnSubtitles: z.boolean().optional(),
-});
-
-const publishCreateSchema = z.object({
-  episodeId: z.string().nullable().optional(),
-  platform: z.string().min(1).max(60),
-  accountAlias: z.string().max(120).optional(),
-  title: z.string().max(300).optional(),
-  description: z.string().max(5000).optional(),
-  tags: z.array(z.string().max(60)).max(30).optional(),
-  videoAssetId: z.string().nullable().optional(),
-  exportId: z.string().nullable().optional(),
 });
 
 const TAKE_ROLE_KIND: Record<string, string> = {
@@ -182,30 +170,5 @@ export function registerOutputRoutes(app: FastifyInstance, ctx: AppContext): voi
     if (!getExport(db, id)) throw notFound('导出任务');
     if (!ctx.queue.cancelExport(id)) throw badRequest('该导出任务不在排队或执行中，无法取消');
     return { ok: true, exportJob: getExport(db, id) };
-  });
-
-  // ---------- 发布记录（一期仅数据结构与基础接口，发布流程在二期） ----------
-  app.get('/api/projects/:id/publish-records', async (req) => {
-    const projectId = parseIdParam((req.params as any).id);
-    if (!getProject(db, projectId)) throw notFound('项目');
-    return { items: listPublishRecords(db, projectId) };
-  });
-
-  app.post('/api/projects/:id/publish-records', async (req, reply) => {
-    const projectId = parseIdParam((req.params as any).id);
-    if (!getProject(db, projectId)) throw notFound('项目');
-    const body = parseBody(publishCreateSchema, req.body);
-    if (body.episodeId) {
-      const ep = getEpisode(db, body.episodeId);
-      if (!ep || ep.projectId !== projectId) throw badRequest('指定的集不存在或不属于该项目');
-    }
-    if (body.exportId) {
-      const job = getExport(db, body.exportId);
-      if (!job || job.projectId !== projectId) throw badRequest('导出任务不存在或不属于该项目');
-    }
-    if (body.videoAssetId && !getAsset(db, body.videoAssetId)) throw badRequest('videoAssetId 对应的素材不存在');
-    const record = createPublishRecord(db, { projectId, ...body });
-    reply.code(201);
-    return record;
   });
 }

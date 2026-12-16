@@ -33,11 +33,15 @@ export interface WorkspaceValue {
   providerDefaults: ProviderDefaults;
   selectedNodeId: string | null;
   selectedShotId: string | null;
-  tab: 'canvas' | 'timeline';
+  tab: 'canvas' | 'timeline' | 'publish';
   loading: boolean;
   busy: boolean;
   notice: { text: string; kind: 'info' | 'error' } | null;
-  setTab: (tab: 'canvas' | 'timeline') => void;
+  setTab: (tab: 'canvas' | 'timeline' | 'publish') => void;
+  /** 从时间线「发布此成片」带到发布页的导出任务 id（只消费一次） */
+  pendingPublishExportId: string | null;
+  setPendingPublishExportId: (id: string | null) => void;
+  openPublish: (exportId?: string | null) => void;
   selectNode: (id: string | null) => void;
   selectShot: (id: string | null) => void;
   setNotice: (notice: { text: string; kind: 'info' | 'error' } | null) => void;
@@ -97,7 +101,25 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
   const refreshSeq = useRef(0);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedShotId, setSelectedShotId] = useState<string | null>(null);
-  const [tab, setTab] = useState<'canvas' | 'timeline'>('canvas');
+  const [tab, setTab] = useState<'canvas' | 'timeline' | 'publish'>(() => {
+    const t = new URLSearchParams(window.location.search).get('tab');
+    if (t === 'timeline' || t === 'publish') return t;
+    try {
+      const next = sessionStorage.getItem('lumenrealm:nextTab');
+      if (next === 'timeline' || next === 'publish') {
+        sessionStorage.removeItem('lumenrealm:nextTab');
+        return next;
+      }
+    } catch {
+      /* ignore */
+    }
+    return 'canvas';
+  });
+  const [pendingPublishExportId, setPendingPublishExportId] = useState<string | null>(null);
+  const openPublish = useCallback((exportId?: string | null) => {
+    setPendingPublishExportId(exportId ?? null);
+    setTab('publish');
+  }, []);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNoticeState] = useState<{ text: string; kind: 'info' | 'error' } | null>(null);
@@ -405,6 +427,9 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
     busy,
     notice,
     setTab,
+    pendingPublishExportId,
+    setPendingPublishExportId,
+    openPublish,
     selectNode,
     selectShot,
     setNotice,

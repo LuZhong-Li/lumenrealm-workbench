@@ -12,9 +12,13 @@ const NOW = '2026-01-01T00:00:00.000Z';
 
 test('迁移：初始表结构全部创建，且只应用一次', () => {
   const db = openDatabase(':memory:');
-  assert.deepEqual(migrate(db), [1]);
+  assert.deepEqual(migrate(db), [1, 2]);
   assert.deepEqual(migrate(db), []);
-  assert.equal(currentSchemaVersion(db), 1);
+  assert.equal(currentSchemaVersion(db), 2);
+
+  const publishCols = (db.prepare('PRAGMA table_info(publish_records)').all() as Array<{ name: string }>).map((c) => c.name);
+  assert.ok(publishCols.includes('cover_asset_id'), '002 迁移应添加 cover_asset_id');
+  assert.ok(publishCols.includes('warnings_json'), '002 迁移应添加 warnings_json');
 
   const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as Array<{ name: string }>).map((r) => r.name);
   for (const expected of [

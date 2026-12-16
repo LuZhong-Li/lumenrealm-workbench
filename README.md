@@ -6,7 +6,7 @@
 
 > 本机运行、纯 API 驱动、以无限画布为主界面的开源 AI 视频生成工作台。默认单人本地使用，接口按可产品化预留（Provider / Adapter 分层、SQLite 持久化、HTTP API）。
 
-一期交付：**画布 + 项目树（集/镜头）+ 角色卡 + 生图 / 图·文生视频 / 配音 + 素材库 + 任务队列与费用记录 + 时间线合成导出 MP4 / 剪映草稿**。
+当前版本（v0.2）：**画布 + 项目树（集/镜头）+ 角色卡 + 生图 / 图·文生视频 / 配音 + 素材库 + 任务队列与费用记录 + 时间线合成导出 MP4 / 剪映草稿 + 一键示例项目 + 发布包生成与人工确认（半自动发布）**。
 
 ---
 
@@ -28,6 +28,14 @@ pnpm start        # 启动后端并托管前端：http://127.0.0.1:8787
 
 也可以直接双击桌面快捷方式「Lumenrealm 工作台」：它调用 `scripts/start-workbench.cmd`（服务未运行时最小化启动后端并等就绪后打开浏览器；已在运行时直接打开；关闭最小化的服务窗口即停止；前端产物缺失时会先自动构建）。图标由 `node scripts/make-icon.mjs` 生成到 `scripts/lumenrealm.ico`。
 
+## 三分钟上手（初产品体验路径）
+
+1. 打开 http://127.0.0.1:8787 → 点「✨ 一键示例项目」：自动创建「示例 · 霓虹夜行」（角色卡 + 2 个镜头 + 画布 8 节点 4 连线 + 时间线），用内置 Mock 离线顺序生成并导出一版 MP4，完成后直接落在「时间线」。
+2. 「时间线」查看成片：每个导出任务可「⤓ 下载成片」；点「发布此成片 →」跳到「发布」页并预选该导出。
+3. 「发布」页：选择平台（通用 / 抖音 / 小红书 / 视频号 / B 站，均为本地经验预设）、填标题 / 文案 / 标签 / 账号备注，选择封面（或生成发布包时尝试从成片抽帧）；查看发布前检查（错误阻止、提醒提示）。
+4. 点「生成发布包」→ 在 `data/publish/<记录id>/` 生成 video / cover / publish.json / 文案.txt / 发布检查清单.txt；在页面里逐个下载 / 查看或一键复制文案。
+5. 人工上传到平台后，回到这里点「✓ 我已在平台发布，确认完成」（可填作品链接）；也可标记待确认 / 失败 / 取消 / 重开 / 删除草稿。发布流程**不登录任何平台、不自动上传**。
+
 开发模式（后端热重载 + Vite 前端代理 `/api`）：
 
 ```powershell
@@ -41,10 +49,10 @@ pnpm dev          # 后端 http://127.0.0.1:8787 ，前端 http://localhost:5173
 ## 项目结构
 
 ```
-├─ canvas/             前端（React 19 + Vite + @xyflow/react）：项目列表 / 工作台画布 / 时间线 / 素材库 / 任务队列 / 设置
+├─ canvas/             前端（React 19 + Vite + @xyflow/react）：项目列表 / 工作台（画布 / 时间线 / 发布）/ 素材库 / 任务队列 / 设置
 ├─ backend/            后端（Fastify + node:sqlite）：REST API、SQLite 迁移与仓储、任务队列、素材存储、合成与导出服务
 ├─ providers/          Provider 实现（统一 GenerationProvider 接口）：mock / seedream / seedance / elevenlabs
-├─ adapters/           渲染与输出适配：ffmpeg 合成、剪映草稿、发布接口（二期预留）
+├─ adapters/           渲染与输出适配：ffmpeg 合成、剪映草稿、发布包适配（平台预设 / 元数据检查 / 打包）
 ├─ tests/              单元测试 + 端到端验收（node:test + tsx）
 ├─ scripts/            开发启动、Windows 启动快捷方式脚本与图标生成
 ├─ docs/                架构设计（architecture.md）、开源选型核实（opensource-choices.md）、剪映草稿字段说明（jianying-draft-format.md）
@@ -107,9 +115,9 @@ data/
 
 ```powershell
 pnpm typecheck     # tsc --noEmit（后端 + providers + adapters + 前端）
-pnpm test          # 全部 35 项：schema / graph / providers / compose / adapters / review-fixes / workflow(端到端验收)
+pnpm test          # 全部 39 项：schema / graph / providers / compose / adapters / review-fixes / publish / demo / workflow(端到端验收)
 pnpm test:unit     # 单元测试（不依赖 ffmpeg）
-pnpm test:e2e      # 端到端：Mock 走完验收流程 + 真实 ffmpeg 导出 MP4 与剪映草稿
+pnpm test:e2e      # 端到端：一键示例项目 + Mock 走完验收流程 + 真实 ffmpeg 导出 MP4 与剪映草稿
 ```
 
 - `tests/schema.test.ts`：迁移、外键级联、CHECK/UNIQUE 约束、连线约束
@@ -118,6 +126,8 @@ pnpm test:e2e      # 端到端：Mock 走完验收流程 + 真实 ffmpeg 导出 
 - `tests/compose.test.ts`：时间线解析（视频优先/图片回落、显式 Take、字幕回落、失效/错类型显式 Take 警告、缺失跳过、空时间线报错）
 - `tests/adapters.test.ts`：字幕 SRT 清理、剪映草稿生成与取消、草稿字段对齐（顶层模板 / materials 全量分组 / 素材 / 轨道 / 片段引用 / draft_meta_info）
 - `tests/review-fixes.test.ts`：独立审查回归（Provider 配置二次保存/默认启用/默认模型归属、素材删除保护与上传/文件响应安全、各路径标脏传播、参数边界、引用归属与 404/400 语义）
+- `tests/publish.test.ts`：发布流程（编辑校验 → 生成发布包含缺封面警告/补选封面 → 状态机 draft / package_ready / awaiting_confirm / published / failed / canceled / reopen → 关联导出解析与项目删除清理发布包）
+- `tests/demo.test.ts`：一键示例项目（Mock 自动生成 6 步 + 导出 1 步全成功、画布节点/连线、时间线与成片；autoRun=false 仅建结构）
 - `tests/workflow.test.ts`：一期验收主流程（角色卡 → 分镜 → 生图 → 生视频 → 配音 → 合成 → MP4/剪映草稿导出 → 失败重试 → 取消/中断恢复）
 
 ## 一期范围与已知限制
@@ -127,7 +137,7 @@ pnpm test:e2e      # 端到端：Mock 走完验收流程 + 真实 ffmpeg 导出 
 - Mock 生视频是 320×180 的 1.5s 测试片，仅用于离线演示；导出时会放大到项目分辨率。
 - 片段转场字段 `transition` 已保留，一期仅实现硬切（`cut`）。
 - 视频片段自带音轨不参与合成（音轨只来自配音 Take；无配音则铺静音）。
-- 发布记录表与发布适配器接口（`adapters/src/publish`）已预留，半自动发布在二期。
+- 发布为**半自动**：本地生成发布包（视频 / 封面 / publish.json / 文案 / 检查清单）并在应用内人工确认已发布；**不登录平台、不保存账号凭据、不自动上传**。平台字数/标签数量等为本地可调整的经验预设，非平台官方实时规则。真实平台自动上传与发布适配留待后续。
 - MCP 服务在二期开放；当前所有对象已通过 HTTP API 暴露，表结构与接口按产品化预留（无计费/多租户/权限）。
 - 素材仍被产物版本、角色卡、导出或发布记录引用时不能删除（返回 409 `ASSET_IN_USE`），需先解除引用；未引用的素材删除时会一并移除磁盘文件。
 - 取消生成任务只会停止本地等待与后续流程：对 Seedance 这类异步任务，上游可能仍在执行并计费，需到厂商控制台确认。

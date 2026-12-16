@@ -9,8 +9,10 @@ import { AppError } from './errors.ts';
 import { ProviderError } from '../../providers/src/errors.ts';
 import { registerAssetRoutes } from './routes/assets.ts';
 import { registerCanvasRoutes } from './routes/canvas.ts';
+import { registerDemoRoutes } from './routes/demo.ts';
 import { registerOutputRoutes } from './routes/outputs.ts';
 import { registerProjectRoutes } from './routes/projects.ts';
+import { registerPublishRoutes } from './routes/publish.ts';
 import { registerSettingsRoutes } from './routes/settings.ts';
 
 export interface BuiltApp {
@@ -56,6 +58,8 @@ export async function buildApp(config: AppConfig, options: CreateContextOptions 
   registerCanvasRoutes(app, ctx);
   registerAssetRoutes(app, ctx);
   registerOutputRoutes(app, ctx);
+  registerPublishRoutes(app, ctx);
+  registerDemoRoutes(app, ctx);
   registerSettingsRoutes(app, ctx);
 
   const serveStatic = options.serveStatic ?? true;
