@@ -22,6 +22,8 @@ pnpm build        # 构建前端到 canvas/dist
 pnpm start        # 启动后端并托管前端：http://127.0.0.1:8787
 ```
 
+也可以直接双击桌面快捷方式「Lumenrealm 工作台」：它调用 `scripts/start-workbench.cmd`（服务未运行时最小化启动后端并等就绪后打开浏览器；已在运行时直接打开；关闭最小化的服务窗口即停止；前端产物缺失时会先自动构建）。图标由 `node scripts/make-icon.mjs` 生成到 `scripts/lumenrealm.ico`。
+
 开发模式（后端热重载 + Vite 前端代理 `/api`）：
 
 ```powershell
