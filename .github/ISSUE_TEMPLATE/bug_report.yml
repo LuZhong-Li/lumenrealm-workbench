@@ -1,0 +1,66 @@
+name: Bug 反馈
+description: 报告一个可复现的问题
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请确认已搜索过已有 issue，且**不要粘贴任何 API Key 或隐私数据**。
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 问题描述
+      description: 发生了什么？你期望的结果是什么？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 启动服务 ...
+        2. 新建项目 ...
+        3. 点击 ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本 / 提交
+      placeholder: 例如 v0.1.0 或 commit 30eed11
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 运行环境
+      placeholder: 例如 Windows 11 / macOS 15 / Ubuntu 24.04，Node 22.13，pnpm 10，ffmpeg 版本
+    validations:
+      required: true
+  - type: dropdown
+    id: provider
+    attributes:
+      label: 相关 Provider
+      multiple: true
+      options:
+        - 无（界面 / 基础设施）
+        - mock（离线）
+        - seedream
+        - seedance
+        - elevenlabs
+        - 其他 / 自建 Provider
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志或截图
+      description: 后端控制台输出、浏览器控制台报错、界面截图（可直接拖入）。请先隐去敏感信息。
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 确认项
+      options:
+        - label: 我已搜索过已有 issue / 讨论
+          required: true
+        - label: 内容中不含真实 API Key、服务器地址等敏感信息
+          required: true

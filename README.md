@@ -1,6 +1,10 @@
 # Lumenrealm 工作台（一期）
 
-本机运行、纯 API 驱动、以无限画布为主界面的开源 AI 视频生成工作台。默认单人本地使用，接口按可产品化预留（Provider / Adapter 分层、SQLite 持久化、HTTP API）。
+[![CI](https://github.com/LuZhong-Li/lumenrealm-workbench/actions/workflows/ci.yml/badge.svg)](https://github.com/LuZhong-Li/lumenrealm-workbench/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
+[![Node](https://img.shields.io/badge/node-%E2%89%A522.13-5FA04E.svg)](https://nodejs.org/)
+
+> 本机运行、纯 API 驱动、以无限画布为主界面的开源 AI 视频生成工作台。默认单人本地使用，接口按可产品化预留（Provider / Adapter 分层、SQLite 持久化、HTTP API）。
 
 一期交付：**画布 + 项目树（集/镜头）+ 角色卡 + 生图 / 图·文生视频 / 配音 + 素材库 + 任务队列与费用记录 + 时间线合成导出 MP4 / 剪映草稿**。
 
@@ -33,6 +37,21 @@ pnpm dev          # 后端 http://127.0.0.1:8787 ，前端 http://localhost:5173
 > 如果 `pnpm` 不在 PATH 中，可改用 `npx pnpm`，或直接运行 `node_modules/.bin` 下的对应命令。
 
 打开页面后无需任何 API Key：内置 **Mock Provider（离线）** 可以完整跑通「角色卡 → 分镜 → 生图 → 生视频 → 配音字幕 → 成片导出」。接入真实模型时，到「设置」页填写对应 Provider 的 API Key 并在节点或默认模型里切换即可。
+
+## 项目结构
+
+```
+├─ canvas/             前端（React 19 + Vite + @xyflow/react）：项目列表 / 工作台画布 / 时间线 / 素材库 / 任务队列 / 设置
+├─ backend/            后端（Fastify + node:sqlite）：REST API、SQLite 迁移与仓储、任务队列、素材存储、合成与导出服务
+├─ providers/          Provider 实现（统一 GenerationProvider 接口）：mock / seedream / seedance / elevenlabs
+├─ adapters/           渲染与输出适配：ffmpeg 合成、剪映草稿、发布接口（二期预留）
+├─ tests/              单元测试 + 端到端验收（node:test + tsx）
+├─ scripts/            开发启动、Windows 启动快捷方式脚本与图标生成
+├─ docs/architecture.md 架构设计：页面清单、表结构、Provider 接口、目录结构
+└─ data/               运行期数据（已 gitignore）：SQLite、素材、导出、密钥
+```
+
+更详细的设计说明见 [`docs/architecture.md`](./docs/architecture.md)。
 
 ## 一期验收路径（界面操作）
 
@@ -109,6 +128,15 @@ pnpm test:e2e      # 端到端：Mock 走完验收流程 + 真实 ffmpeg 导出 
 - 发布记录表与发布适配器接口（`adapters/src/publish`）已预留，半自动发布在二期。
 - MCP 服务在二期开放；当前所有对象已通过 HTTP API 暴露，表结构与接口按产品化预留（无计费/多租户/权限）。
 
+## 参与贡献
+
+欢迎提交 Issue 和 Pull Request！开始前请阅读 [`CONTRIBUTING.md`](./CONTRIBUTING.md)。请注意**不要提交任何 API Key、`data/` 目录内容或本机私有路径**；安全问题请走 [私密报告通道](SECURITY.md)。
+
 ## 开源协议
 
-本项目基于 [MIT License](./LICENSE) 开源。
+本项目基于 [MIT License](./LICENSE) 开源。你可以自由使用、修改、分发，包括商业用途，但请保留版权声明与许可声明。
+
+## 致谢
+
+- 感谢所有为本项目提交 Issue、建议与 PR 的贡献者。
+- 本项目使用的开源依赖（React、React Flow、Vite、Fastify、Zod、tsx 等）版权归各自作者所有，详见 `package.json` 与 [pnpm-lock.yaml](./pnpm-lock.yaml)。

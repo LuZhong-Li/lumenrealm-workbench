@@ -3,6 +3,26 @@
   "private": true,
   "version": "0.1.0",
   "description": "本机运行、纯 API 驱动、无限画布为主界面的 AI 视频工作台",
+  "license": "MIT",
+  "author": "LuZhong-Li",
+  "homepage": "https://github.com/LuZhong-Li/lumenrealm-workbench#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LuZhong-Li/lumenrealm-workbench.git"
+  },
+  "bugs": {
+    "url": "https://github.com/LuZhong-Li/lumenrealm-workbench/issues"
+  },
+  "keywords": [
+    "ai-video",
+    "video-generation",
+    "canvas",
+    "react-flow",
+    "fastify",
+    "ffmpeg",
+    "jianying",
+    "workflow"
+  ],
   "type": "module",
   "engines": {
     "node": ">=22.13"
