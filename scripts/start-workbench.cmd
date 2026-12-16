@@ -11,11 +11,14 @@ rem 已有服务在运行则直接打开界面
 powershell -NoProfile -Command "try { $r = Invoke-WebRequest -Uri '%HEALTH%' -UseBasicParsing -TimeoutSec 2; if ($r.StatusCode -eq 200) { exit 0 } else { exit 1 } } catch { exit 1 }"
 if not errorlevel 1 goto open
 
-rem 选择 node：优先 PATH，其次本机已知位置
+rem 选择 node：使用 PATH 中的 node
 set "NODE_EXE=node"
 where node >nul 2>nul
-if errorlevel 1 set "NODE_EXE=C:\Users\HW\.workbuddy\binaries\node\versions\22.23.4-6\node.exe"
-if not "%NODE_EXE%"=="node" if not exist "%NODE_EXE%" echo 找不到 node，请先安装 Node.js 22.13 或更高版本。 & pause & exit /b 1
+if errorlevel 1 (
+  echo 找不到 node，请先安装 Node.js 22.13 或更高版本并加入 PATH。
+  pause
+  exit /b 1
+)
 
 rem 没有前端构建产物时先构建（首次运行）
 if not exist "canvas\dist\index.html" (

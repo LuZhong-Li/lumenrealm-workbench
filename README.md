@@ -1,6 +1,6 @@
 # Lumenrealm 工作台（一期）
 
-本机运行、纯 API 驱动、以无限画布为主界面的 AI 视频工作台。单人自用，接口按可产品化预留（Provider / Adapter 分层、SQLite 持久化、HTTP API）。
+本机运行、纯 API 驱动、以无限画布为主界面的开源 AI 视频生成工作台。默认单人本地使用，接口按可产品化预留（Provider / Adapter 分层、SQLite 持久化、HTTP API）。
 
 一期交付：**画布 + 项目树（集/镜头）+ 角色卡 + 生图 / 图·文生视频 / 配音 + 素材库 + 任务队列与费用记录 + 时间线合成导出 MP4 / 剪映草稿**。
 
@@ -11,7 +11,7 @@
 | 依赖 | 版本 | 说明 |
 |------|------|------|
 | Node.js | ≥ 22.13 | 使用内置 `node:sqlite`，无需编译原生模块；已在 Node 22.23 / 24.22 验证 |
-| pnpm | ≥ 10 | 依赖管理。**注意**：本机系统 npm（11.19.1）自带模块损坏，请用 pnpm 执行脚本 |
+| pnpm | ≥ 10 | 依赖管理（推荐使用 pnpm 执行脚本） |
 | ffmpeg / ffprobe | 任意较新版本 | 合成与导出使用；需在 PATH 中，或在「设置」页 / `.env` 指定路径 |
 
 ## 快速开始
@@ -30,7 +30,7 @@ pnpm start        # 启动后端并托管前端：http://127.0.0.1:8787
 pnpm dev          # 后端 http://127.0.0.1:8787 ，前端 http://localhost:5173
 ```
 
-> 如果 `pnpm` 不在 PATH 中，可使用完整路径（本机：`C:\Users\HW\.workbuddy\binaries\node\versions\22.23.4-6\pnpm.CMD`）。
+> 如果 `pnpm` 不在 PATH 中，可改用 `npx pnpm`，或直接运行 `node_modules/.bin` 下的对应命令。
 
 打开页面后无需任何 API Key：内置 **Mock Provider（离线）** 可以完整跑通「角色卡 → 分镜 → 生图 → 生视频 → 配音字幕 → 成片导出」。接入真实模型时，到「设置」页填写对应 Provider 的 API Key 并在节点或默认模型里切换即可。
 
@@ -78,11 +78,11 @@ data/
 ├─ lumenrealm.db             SQLite（WAL），所有业务数据
 ├─ assets/ab/cd/<sha256>.<ext>  素材文件（按内容哈希寻址，自动去重，上传/生成/导出共用）
 ├─ exports/<export_id>/...   导出成片与剪映草稿（素材库同时保留一份成片）
-├─ secrets.json              Provider API Key（本机明文，勿提交）
+├─ secrets.json              Provider API Key（明文存储于本机，已被 .gitignore 忽略，勿提交）
 └─ tmp/
 ```
 
-> 当前仓库的 `data/` 中保留了一次界面验证产生的示例项目「霓虹夜行」，方便直接查看；删除 `data/` 即可彻底重置。
+> `data/` 已被 `.gitignore` 忽略，首次启动会自动建库建表；删除 `data/` 目录即可彻底重置。
 
 ## 测试与检查
 
@@ -101,10 +101,14 @@ pnpm test:e2e      # 端到端：Mock 走完验收流程 + 真实 ffmpeg 导出 
 
 ## 一期范围与已知限制
 
-- 真实厂商 API 按官方请求结构实现并用假 fetch 做了契约测试；本机没有配置 Key，未做真实联网调用验证。
+- 真实厂商 API 按官方请求结构实现并仅以契约测试（假 fetch）验证，未做真实联网调用验证。
 - 剪映草稿为最小可用结构（`draft_content.json` + 素材拷贝），不同剪映版本可能需微调；不可用时可直接使用 MP4 成片。
 - Mock 生视频是 320×180 的 1.5s 测试片，仅用于离线演示；导出时会放大到项目分辨率。
 - 片段转场字段 `transition` 已保留，一期仅实现硬切（`cut`）。
 - 视频片段自带音轨不参与合成（音轨只来自配音 Take；无配音则铺静音）。
 - 发布记录表与发布适配器接口（`adapters/src/publish`）已预留，半自动发布在二期。
 - MCP 服务在二期开放；当前所有对象已通过 HTTP API 暴露，表结构与接口按产品化预留（无计费/多租户/权限）。
+
+## 开源协议
+
+本项目基于 [MIT License](./LICENSE) 开源。
