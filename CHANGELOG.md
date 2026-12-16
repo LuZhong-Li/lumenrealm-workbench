@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-17
+
 ### Added
 
 - **开源选型与合规文档**：新增 `docs/opensource-choices.md`，记录各层候选项目的许可证核实结果（xyflow MIT 已采用；tldraw / Remotion 自定义许可不引入；Diffusion Studio Core MPL-2.0 不引入；pyJianYingDraft Apache-2.0、social-auto-upload MIT 仅参考未复制代码），并说明参考与复制的边界；新增 `docs/jianying-draft-format.md`，记录剪映草稿字段对齐依据与未覆盖范围。
@@ -24,7 +26,7 @@
 - **合成导出**：ffmpeg 日志与 stderr 写入导出的 `log` / `error_message`；中间目录在成功、失败、取消后都会清理；剪映草稿导出支持取消且改为异步拷贝；SRT 字幕清理空行与花括号；显式指定的时间线 Take 失效或类型不符时给出警告并忽略，不回落到镜头选择。
 - **接口校验与安全**：生成参数（宽高、张数、时长、分辨率、seed、语速等）做边界校验；时间线片段、镜头角色、节点引用、发布记录校验存在性、类型与项目归属；非法 `limit` / `offset` 返回 400；不存在的任务取消返回 404；上传拒绝 HTML/JS 并把类型识别改为扩展名优先；素材文件响应加 `nosniff`，非内联安全类型按附件下载并带沙箱 CSP；多段 Range 回退为完整 200；500 响应不再回显底层错误信息；监听非回环地址时启动告警。
 - **前端**：检查器未显式选择 Provider 时跟随全局默认模型，不再保存成 `mock`；时间线连续编辑按顺序串行提交，避免互相覆盖；轮询只接受最新响应；拖拽节点在服务端确认前不被旧快照弹回；镜头选用但节点已删除的 Take 也能正确预览；「保存并运行」在节点已有进行中任务时禁用；「新建时间线」创建空白时间线并切换过去。
-- **测试**：新增适配器测试与独立审查回归测试，共 34 项。
+- **测试**：新增适配器测试与独立审查回归测试（叠加剪映草稿对齐用例后共 35 项）。
 
 ## [0.1.0] - 2026-12-16
 
@@ -47,4 +49,5 @@
 - Issue 模板、PR 模板、贡献指南（`CONTRIBUTING.md`）、安全策略（`SECURITY.md`）、`.editorconfig`。
 - 以 [MIT License](./LICENSE) 开源；清理本机私有路径与个人配置说明。
 
+[0.1.1]: https://github.com/LuZhong-Li/lumenrealm-workbench/releases/tag/v0.1.1
 [0.1.0]: https://github.com/LuZhong-Li/lumenrealm-workbench/releases/tag/v0.1.0
