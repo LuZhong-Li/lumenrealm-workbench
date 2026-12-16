@@ -146,11 +146,15 @@ export class SeedanceProvider implements GenerationProvider {
     let task: TaskResponse = {};
 
     for (;;) {
-      await sleep(interval, ctx.signal);
-      if (Date.now() > deadline) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
         throw new ProviderError('TIMEOUT', `Seedance 任务超时（${Math.round(timeout / 1000)}s），任务 ID：${taskId}`, { retryable: true });
       }
-      task = await requestJson<TaskResponse>(ctx, 'seedance', `${baseUrl}/contents/generations/tasks/${encodeURIComponent(taskId)}`, { method: 'GET', headers });
+      await sleep(Math.min(interval, remaining), ctx.signal);
+      if (Date.now() >= deadline) {
+        throw new ProviderError('TIMEOUT', `Seedance 任务超时（${Math.round(timeout / 1000)}s），任务 ID：${taskId}`, { retryable: true });
+      }
+      task = await requestJson<TaskResponse>(ctx, 'seedance', `${baseUrl}/contents/generations/tasks/${encodeURIComponent(taskId)}`, { method: 'GET', headers }, Math.min(120_000, Math.max(1000, deadline - Date.now())));
       const status = task.status ?? '';
       if (status === 'succeeded') break;
       if (status === 'failed' || status === 'cancelled' || status === 'canceled' || status === 'expired') {

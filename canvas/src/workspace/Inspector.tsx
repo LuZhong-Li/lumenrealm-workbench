@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
   assetUrl,
@@ -113,6 +113,17 @@ function CharacterEditor({ node }: { node: CanvasNode }) {
   const [picking, setPicking] = useState(false);
   const [images, setImages] = useState<Asset[] | null>(null);
   const [pickError, setPickError] = useState('');
+  const serverNameRef = useRef(character?.name ?? '');
+
+  // 节点标题改名会同步角色 name：如果用户没有在表单里改过姓名，让表单跟随服务端更新，避免保存时写回旧名字
+  useEffect(() => {
+    if (!character) return;
+    if (character.name !== serverNameRef.current) {
+      const prevServer = serverNameRef.current;
+      serverNameRef.current = character.name;
+      setForm((f) => (f.name === prevServer ? { ...f, name: character.name } : f));
+    }
+  }, [character?.name]);
 
   useEffect(() => {
     if (!picking || images) return;
@@ -212,13 +223,20 @@ function NodeInspector({ node }: { node: CanvasNode }) {
   const [shotId, setShotId] = useState<string>(node.shotId ?? '');
   const [voices, setVoices] = useState<Array<{ id: string; label: string }>>([]);
   const [savedTick, setSavedTick] = useState(0);
+  const [providerTouched, setProviderTouched] = useState(false);
 
   const isGen = node.kind === 'image' || node.kind === 'video' || node.kind === 'tts';
   const kind = node.kind;
   const providerList = useMemo(() => ws.providers.filter((p) => p.enabled && (p.kinds as string[]).includes(kind)), [ws.providers, kind]);
-  const provider = providerList.find((p) => p.id === data.providerId) ?? providerList.find((p) => p.id === (kind === 'image' ? 'mock' : kind === 'video' ? 'mock' : 'mock')) ?? providerList[0];
+  const genKind = kind === 'image' || kind === 'video' || kind === 'tts' ? kind : undefined;
+  const defaultProviderId = genKind ? ws.providerDefaults[genKind]?.providerId : undefined;
+  const defaultModelId = genKind ? ws.providerDefaults[genKind]?.modelId : undefined;
+  const explicitProviderId = typeof data.providerId === 'string' && data.providerId ? data.providerId : undefined;
+  // 未显式指定 Provider 时使用全局默认模型（再退回第一个可用 Provider），不要回退到 mock
+  const provider = providerList.find((p) => p.id === explicitProviderId) ?? providerList.find((p) => p.id === defaultProviderId) ?? providerList[0];
   const models = provider ? provider.models.filter((m) => m.kind === kind) : [];
-  const modelValue = data.model || models[0]?.id || '';
+  const defaultModelForThisProvider = !explicitProviderId && provider && provider.id === defaultProviderId ? defaultModelId : undefined;
+  const modelValue = data.model || defaultModelForThisProvider || models[0]?.id || '';
 
   useEffect(() => {
     if (kind !== 'tts' || !provider) return;
@@ -238,8 +256,16 @@ function NodeInspector({ node }: { node: CanvasNode }) {
   const buildPatch = () => {
     const out: Record<string, any> = { ...data };
     if (isGen) {
-      out.providerId = provider?.id;
-      out.model = modelValue;
+      // 只有节点本来就显式指定了 Provider/模型，或用户在这次编辑里主动改过，才写进 data；
+      // 否则保持「跟随全局默认模型」，不把它钉死成当前回退到的 Provider
+      const hasExplicit = node.data.providerId !== undefined || node.data.model !== undefined;
+      if (hasExplicit || providerTouched) {
+        out.providerId = provider?.id;
+        out.model = modelValue;
+      } else {
+        delete out.providerId;
+        delete out.model;
+      }
     }
     return out;
   };
@@ -250,8 +276,10 @@ function NodeInspector({ node }: { node: CanvasNode }) {
     return Boolean(res);
   };
 
+  const activeForNode = ws.activeByNode[node.id];
+
   const saveAndRun = async () => {
-    if (!isGen) return;
+    if (!isGen || activeForNode) return;
     const ok = await save();
     if (ok) await ws.runNode(node.id);
   };
@@ -297,6 +325,7 @@ function NodeInspector({ node }: { node: CanvasNode }) {
                 onChange={(e) => {
                   const next = providerList.find((p) => p.id === e.target.value);
                   const nextModels = next?.models.filter((m) => m.kind === kind) ?? [];
+                  setProviderTouched(true);
                   setData((d) => ({ ...d, providerId: e.target.value, model: nextModels[0]?.id }));
                 }}
               >
@@ -308,7 +337,14 @@ function NodeInspector({ node }: { node: CanvasNode }) {
               </select>
             </Field>
             <Field label="模型">
-              <select className="input" value={modelValue} onChange={(e) => set('model', e.target.value)}>
+              <select
+                className="input"
+                value={modelValue}
+                onChange={(e) => {
+                  setProviderTouched(true);
+                  set('model', e.target.value);
+                }}
+              >
                 {models.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.label}
@@ -481,8 +517,8 @@ function NodeInspector({ node }: { node: CanvasNode }) {
             应用修改
           </button>
           {isGen && (
-            <button className="btn" disabled={ws.busy} onClick={() => void saveAndRun()}>
-              ▶ 保存并运行
+            <button className="btn" disabled={ws.busy || Boolean(activeForNode)} onClick={() => void saveAndRun()}>
+              {activeForNode ? '生成中…' : '▶ 保存并运行'}
             </button>
           )}
           {savedTick > 0 && <span className="chip ok">已保存</span>}

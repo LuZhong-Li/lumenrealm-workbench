@@ -113,7 +113,7 @@ export function AssetsPage() {
 
   const removeSelected = async () => {
     if (!selected) return;
-    if (!confirm(`从素材库删除「${selected.originalName || selected.id}」？磁盘文件在无其他引用时一并删除；历史生成记录不受影响。`)) return;
+    if (!confirm(`从素材库删除「${selected.originalName || selected.id}」？删除后不可恢复；仍被产物版本、角色卡、导出或发布记录引用的素材无法删除。`)) return;
     try {
       await api.del(`/api/assets/${selected.id}`);
       setSelectedId(null);

@@ -5,8 +5,8 @@ import type { AppContext } from '../context.ts';
 import { getAsset, listAssets } from '../db/repositories/canvas.ts';
 import { setAssetTags } from '../db/repositories/canvas.ts';
 import { badRequest, notFound } from '../errors.ts';
-import { mimeFromFilename } from '../services/asset-store.ts';
-import { parseBody, parseIdParam } from './util.ts';
+import { isInlineSafeMime, resolveUploadMime } from '../services/asset-store.ts';
+import { parseBody, parseIdParam, parseOptionalInt } from './util.ts';
 
 const uploadSchema = z.object({
   filename: z.string().trim().min(1).max(300),
@@ -29,8 +29,8 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: AppContext): void
       q: q.q,
       tag: q.tag,
       source: q.source,
-      limit: q.limit ? Number(q.limit) : undefined,
-      offset: q.offset ? Number(q.offset) : undefined,
+      limit: parseOptionalInt(q.limit, 'limit', { min: 1, max: 500 }),
+      offset: parseOptionalInt(q.offset, 'offset', { min: 0 }),
     });
   });
 
@@ -44,7 +44,8 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: AppContext): void
       throw badRequest('dataBase64 不是合法的 base64 内容');
     }
     if (bytes.byteLength === 0) throw badRequest('上传文件为空');
-    const mimeType = body.mimeType?.trim() || mimeFromFilename(body.filename);
+    // 不直接信任客户端声明的 mimeType：优先按扩展名推断，拒绝 HTML/JS 等可执行类型
+    const mimeType = resolveUploadMime(body.filename, body.mimeType);
     const { asset, deduped } = assetStore.putBytes(bytes, {
       mimeType,
       originalName: body.filename,
@@ -72,9 +73,18 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: AppContext): void
     const stat = fs.statSync(abs);
     reply.header('Accept-Ranges', 'bytes');
     reply.header('Cache-Control', 'public, max-age=31536000, immutable');
+    reply.header('X-Content-Type-Options', 'nosniff');
     reply.type(asset.mimeType);
+    if (!isInlineSafeMime(asset.mimeType)) {
+      // 非图片/音视频/字幕类型（如 SVG、未知二进制）一律按附件下载并加沙箱 CSP，避免同源脚本执行
+      reply.header('Content-Disposition', `attachment; filename="${asset.id}.${asset.ext}"`);
+      reply.header('Content-Security-Policy', "default-src 'none'; sandbox");
+    } else {
+      reply.header('Content-Disposition', 'inline');
+    }
 
-    const range = req.headers.range;
+    // 多段 Range 按规范忽略 Range，返回完整内容
+    const range = req.headers.range && !req.headers.range.includes(',') ? req.headers.range : undefined;
     if (range) {
       const match = /^bytes=(\d*)-(\d*)$/.exec(range);
       if (!match) {

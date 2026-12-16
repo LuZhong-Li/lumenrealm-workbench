@@ -50,10 +50,35 @@ export class ComposeService {
       const shot: Shot | undefined = clip.shotId ? getShot(this.db, clip.shotId) : undefined;
       const label = clip.title || shot?.title || `片段 ${index + 1}`;
 
-      const videoTake = (clip.videoTakeId ? getTake(this.db, clip.videoTakeId) : undefined) ?? (shot ? getShotTake(this.db, shot.id, 'video') : undefined);
-      const imageTake = (clip.imageTakeId ? getTake(this.db, clip.imageTakeId) : undefined) ?? (shot ? getShotTake(this.db, shot.id, 'image') : undefined);
-      const audioTake = (clip.audioTakeId ? getTake(this.db, clip.audioTakeId) : undefined) ?? (shot ? getShotTake(this.db, shot.id, 'audio') : undefined);
-      const subtitleTake = (clip.subtitleTakeId ? getTake(this.db, clip.subtitleTakeId) : undefined) ?? (shot ? getShotTake(this.db, shot.id, 'subtitle') : undefined);
+      // 显式指定的 Take 失效/类型不符/跨项目时只警告并忽略，不回落到镜头选择（避免悄悄用了另一个版本）
+      const pickTake = (role: 'video' | 'image' | 'audio' | 'subtitle', explicitId: string | null | undefined): Take | undefined => {
+        const roleLabel = ({ video: '视频', image: '图片', audio: '配音', subtitle: '字幕' } as const)[role];
+        if (explicitId) {
+          const t = getTake(this.db, explicitId);
+          if (!t) {
+            warnings.push(`片段 ${index + 1}「${label}」显式指定的${roleLabel}版本不存在（${explicitId}），已忽略`);
+            return undefined;
+          }
+          if (t.kind !== role || t.projectId !== project.id) {
+            warnings.push(`片段 ${index + 1}「${label}」显式指定的${roleLabel}版本类型或归属不匹配，已忽略`);
+            return undefined;
+          }
+          return t;
+        }
+        if (!shot) return undefined;
+        const t = getShotTake(this.db, shot.id, role);
+        if (!t) return undefined;
+        if (t.kind !== role || t.projectId !== project.id) {
+          warnings.push(`片段 ${index + 1}「${label}」镜头选用的${roleLabel}版本类型或归属不匹配，已忽略`);
+          return undefined;
+        }
+        return t;
+      };
+
+      const videoTake = pickTake('video', clip.videoTakeId);
+      const imageTake = pickTake('image', clip.imageTakeId);
+      const audioTake = pickTake('audio', clip.audioTakeId);
+      const subtitleTake = pickTake('subtitle', clip.subtitleTakeId);
 
       const videoAsset = takeAsset(this.db, videoTake);
       const imageAsset = videoAsset ? undefined : takeAsset(this.db, imageTake);

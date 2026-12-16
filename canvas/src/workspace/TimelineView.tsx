@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { assetUrl, formatDuration, formatTime, type Composition, type ExportJob } from '../api.ts';
 import { KindChip, StatusBadge, TakeMedia } from '../components.tsx';
 import { useWorkspace } from './WorkspaceContext.tsx';
@@ -85,28 +85,54 @@ export function TimelineView() {
   }, [comps, compId]);
 
   const comp: Composition | undefined = comps.find((c) => c.id === compId);
+  // 片段编辑：本地状态为唯一最新值，保存按顺序串行提交，轮询快照在有未完成保存时不覆盖本地编辑
+  const clipsRef = useRef<Clip[]>([]);
+  const pendingSavesRef = useRef(0);
+  const saveChainRef = useRef<Promise<void>>(Promise.resolve());
+
   useEffect(() => {
-    setClips(((comp?.data?.clips as Clip[] | undefined) ?? []).map((c) => ({ ...c })));
+    if (pendingSavesRef.current > 0) return;
+    const server = ((comp?.data?.clips as Clip[] | undefined) ?? []).map((c) => ({ ...c }));
+    clipsRef.current = server;
+    setClips(server);
   }, [comp?.id, comp?.updatedAt]);
 
   const allShots = useMemo(() => (ws.detail?.episodes ?? []).flatMap((ep) => (ep.shots ?? []).map((s) => ({ ...s, episodeTitle: ep.title }))), [ws.detail]);
 
-  const saveClips = (next: Clip[]) => {
-    if (!comp) return;
+  const setClipsLocal = (next: Clip[]) => {
+    clipsRef.current = next;
     setClips(next);
-    void ws.patchComposition(comp.id, { data: { clips: next } });
   };
 
-  const updateClip = (id: string, patch: Partial<Clip>) => saveClips(clips.map((c) => (c.id === id ? { ...c, ...patch } : c)));
-
-  const moveClip = (index: number, delta: number) => {
-    const target = index + delta;
-    if (target < 0 || target >= clips.length) return;
-    const next = [...clips];
-    const [item] = next.splice(index, 1);
-    next.splice(target, 0, item);
-    saveClips(next);
+  /** 基于最新本地状态计算下一个片段列表，并串行提交 PATCH，避免连续编辑基于旧闭包互相覆盖 */
+  const editClips = (updater: (prev: Clip[]) => Clip[]) => {
+    if (!comp) return;
+    const next = updater(clipsRef.current);
+    if (next === clipsRef.current) return;
+    setClipsLocal(next);
+    const saveCompId = comp.id;
+    pendingSavesRef.current++;
+    saveChainRef.current = saveChainRef.current.then(async () => {
+      try {
+        await ws.patchComposition(saveCompId, { data: { clips: next } });
+      } finally {
+        pendingSavesRef.current--;
+      }
+    });
   };
+
+  const updateClip = (id: string, patch: Partial<Clip>) => editClips((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  const updateClipLocal = (id: string, patch: Partial<Clip>) => setClipsLocal(clipsRef.current.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+
+  const moveClip = (index: number, delta: number) =>
+    editClips((prev) => {
+      const target = index + delta;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const [item] = next.splice(index, 1);
+      next.splice(target, 0, item);
+      return next;
+    });
 
   const resolveClip = (clip: Clip) => {
     const shot = clip.shotId ? ws.shotById(clip.shotId) : undefined;
@@ -163,8 +189,7 @@ export function TimelineView() {
             setCompId(e.target.value);
             const chosen = comps.find((c) => c.id === e.target.value);
             if (chosen) {
-              const data = (chosen.data?.clips as Clip[]) ?? [];
-              setClips(data);
+              setClipsLocal(((chosen.data?.clips as Clip[]) ?? []).map((c) => ({ ...c })));
             }
           }}
         >
@@ -187,7 +212,18 @@ export function TimelineView() {
         <span className="chip">总时长 {formatDuration(totalMs)}</span>
         <span className={`chip ${readyClips === clips.length && clips.length > 0 ? 'ok' : 'dirty'}`}>可导出画面 {readyClips}/{clips.length}</span>
         <span className="grow" />
-        <button className="btn small" disabled={ws.busy} onClick={() => void ws.createComposition({ name: `时间线 ${comps.length + 1}` })}>
+        <button
+          className="btn small"
+          disabled={ws.busy}
+          onClick={async () => {
+            // 新建的是空白时间线（不自动塞入分镜），创建后切换到它
+            const created = await ws.createComposition({ name: `时间线 ${comps.length + 1}`, fromEpisode: false });
+            if (created) {
+              setCompId(created.id);
+              setClipsLocal([]);
+            }
+          }}
+        >
           ＋ 新建时间线
         </button>
         <button
@@ -251,7 +287,7 @@ export function TimelineView() {
                       value={r.durationMs}
                       onChange={(e) => {
                         const v = Number(e.target.value);
-                        if (Number.isFinite(v)) setClips((prev) => prev.map((c) => (c.id === clip.id ? { ...c, durationMs: v } : c)));
+                        if (Number.isFinite(v)) updateClipLocal(clip.id, { durationMs: v });
                       }}
                       onBlur={(e) => {
                         const v = Math.max(100, Math.round(Number(e.target.value) || 5000));
@@ -267,15 +303,19 @@ export function TimelineView() {
                     key={`${clip.id}-${clip.subtitle ?? ''}-${r.shot?.subtitleText ?? ''}`}
                     onBlur={(e) => {
                       const v = e.target.value;
-                      if (v === '' && clip.subtitle === undefined) return;
-                      if (v === '' || (v === clip.subtitle && v !== '')) {
-                        if (v === '') {
-                          const next = { ...clip };
-                          delete next.subtitle;
-                          saveClips(clips.map((c) => (c.id === clip.id ? next : c)));
-                        }
+                      if (v === '') {
+                        if (clip.subtitle === undefined) return;
+                        editClips((prev) =>
+                          prev.map((c) => {
+                            if (c.id !== clip.id) return c;
+                            const next = { ...c };
+                            delete next.subtitle;
+                            return next;
+                          }),
+                        );
                         return;
                       }
+                      if (v === clip.subtitle) return;
                       updateClip(clip.id, { subtitle: v });
                     }}
                   />
@@ -299,7 +339,7 @@ export function TimelineView() {
                   <button className="btn small ghost" disabled={index === clips.length - 1} onClick={() => moveClip(index, 1)} title="下移">
                     ↓
                   </button>
-                  <button className="btn small danger" onClick={() => saveClips(clips.filter((c) => c.id !== clip.id))}>
+                  <button className="btn small danger" onClick={() => editClips((prev) => prev.filter((c) => c.id !== clip.id))}>
                     移除
                   </button>
                 </div>
@@ -325,7 +365,7 @@ export function TimelineView() {
           onClick={() => {
             const shot = allShots.find((s) => s.id === addShotId);
             if (!shot) return;
-            saveClips([...clips, { id: newClipId(), shotId: shot.id, title: shot.title, durationMs: shot.durationMs, transition: 'cut' }]);
+            editClips((prev) => [...prev, { id: newClipId(), shotId: shot.id, title: shot.title, durationMs: shot.durationMs, transition: 'cut' }]);
             setAddShotId('');
           }}
         >
@@ -345,7 +385,7 @@ export function TimelineView() {
               durationMs: s.durationMs,
               transition: 'cut',
             }));
-            saveClips(rebuilt);
+            editClips(() => rebuilt);
           }}
         >
           ⟳ 从第一集分镜重建

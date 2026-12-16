@@ -52,9 +52,37 @@ function pickString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
 }
 
+const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'];
+const QUALITIES = ['draft', 'standard', 'hd'];
+const RESOLUTIONS = ['480p', '720p', '1080p'];
+const EMOTIONS = ['calm', 'expressive'];
+
+/** 严格数字解析：留空返回 undefined，非法值直接拒绝（不静默丢弃，保证 params_json 与实际请求一致） */
+function strictNumber(value: unknown, name: string): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const n = typeof value === 'number' ? value : Number(String(value));
+  if (!Number.isFinite(n)) throw badRequest(`${name} 需为数字`);
+  return n;
+}
+
+function intInRange(n: number | undefined, name: string, min: number, max: number): number | undefined {
+  if (n === undefined) return undefined;
+  if (!Number.isInteger(n) || n < min || n > max) throw badRequest(`${name} 需为 ${min}–${max} 的整数`);
+  return n;
+}
+
+function numberInRange(n: number | undefined, name: string, min: number, max: number): number | undefined {
+  if (n === undefined) return undefined;
+  if (n < min || n > max) throw badRequest(`${name} 需在 ${min}–${max} 之间`);
+  return n;
+}
+
 function pickSeed(value: unknown): number | null {
-  const n = pickNumber(value);
-  if (n === undefined || !Number.isInteger(n)) return null;
+  if (value === undefined || value === null || value === '') return null;
+  const n = typeof value === 'number' ? value : Number(String(value));
+  if (!Number.isInteger(n) || n < -1 || n > 2147483647) {
+    throw badRequest('seed 需为 -1 或 0–2147483647 的整数（留空表示随机）');
+  }
   return n;
 }
 
@@ -87,23 +115,33 @@ export class GenerationService {
     if (kind === 'image' || kind === 'video') {
       prompt = composePrompt(node, inputs);
       if (!prompt && node.shotId) prompt = pickString(getShot(this.db, node.shotId)?.prompt) ?? '';
-      params.aspectRatio = pickString(node.data.aspectRatio) || project.aspectRatio;
+      if (prompt.length > 20_000) throw badRequest('提示词过长（超过 20000 字符）');
+      const aspectRatio = pickString(node.data.aspectRatio) || project.aspectRatio;
+      if (!ASPECT_RATIOS.includes(aspectRatio)) throw badRequest(`画幅需为 ${ASPECT_RATIOS.join(' / ')}`);
+      params.aspectRatio = aspectRatio;
       if (kind === 'image') {
-        const width = pickNumber(node.data.width);
-        const height = pickNumber(node.data.height);
-        if (width) params.width = Math.round(width);
-        if (height) params.height = Math.round(height);
-        const count = pickNumber(node.data.count);
-        params.count = count !== undefined && count >= 1 ? Math.min(4, Math.round(count)) : 1;
+        const width = strictNumber(node.data.width, 'width');
+        const height = strictNumber(node.data.height, 'height');
+        if (width !== undefined || height !== undefined) {
+          if (width === undefined || height === undefined) throw badRequest('width 与 height 需同时提供');
+          params.width = intInRange(width, 'width', 64, 8192);
+          params.height = intInRange(height, 'height', 64, 8192);
+        }
+        params.count = intInRange(strictNumber(node.data.count, 'count') ?? 1, 'count', 1, 4);
         const quality = pickString(node.data.quality);
-        if (quality) params.quality = quality;
+        if (quality) {
+          if (!QUALITIES.includes(quality)) throw badRequest(`quality 需为 ${QUALITIES.join(' / ')}`);
+          params.quality = quality;
+        }
         const style = pickString(node.data.style);
         if (style) params.style = style;
       } else {
-        params.durationSec = pickNumber(node.data.durationSec) ?? 5;
-        params.resolution = pickString(node.data.resolution) || '720p';
-        const fps = pickNumber(node.data.fps);
-        if (fps) params.fps = fps;
+        params.durationSec = numberInRange(strictNumber(node.data.durationSec, 'durationSec') ?? 5, 'durationSec', 2, 12);
+        const resolution = pickString(node.data.resolution) || '720p';
+        if (!RESOLUTIONS.includes(resolution)) throw badRequest(`resolution 需为 ${RESOLUTIONS.join(' / ')}`);
+        params.resolution = resolution;
+        const fps = intInRange(strictNumber(node.data.fps, 'fps'), 'fps', 1, 60);
+        if (fps !== undefined) params.fps = fps;
         if (typeof node.data.cameraFixed === 'boolean') params.cameraFixed = node.data.cameraFixed;
       }
     } else {
@@ -116,6 +154,7 @@ export class GenerationService {
         text = pickString(shot?.dialogue) ?? pickString(shot?.subtitleText) ?? '';
       }
       if (!text) throw badRequest('配音节点缺少文本：请填写台词，或连接提示词节点 / 绑定带台词的镜头');
+      if (text.length > 10_000) throw badRequest('配音文本过长（超过 10000 字符）');
       prompt = text;
 
       let voice = pickString(node.data.voice);
@@ -134,17 +173,27 @@ export class GenerationService {
       if (!voice) throw badRequest('配音节点缺少音色：请在节点中选择 voice，或连接设置了默认音色的角色卡');
       params.voice = voice;
       const language = pickString(node.data.language);
-      if (language) params.language = language;
-      const speed = pickNumber(node.data.speed);
+      if (language) {
+        if (!/^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})?$/.test(language)) throw badRequest('language 格式不合法（例如 zh-CN、en）');
+        params.language = language;
+      }
+      const speed = numberInRange(strictNumber(node.data.speed, 'speed'), 'speed', 0.5, 2);
       if (speed !== undefined) params.speed = speed;
-      const pitch = pickNumber(node.data.pitch);
+      const pitch = numberInRange(strictNumber(node.data.pitch, 'pitch'), 'pitch', -24, 24);
       if (pitch !== undefined) params.pitch = pitch;
-      const volume = pickNumber(node.data.volume);
+      const volume = numberInRange(strictNumber(node.data.volume, 'volume'), 'volume', 0, 2);
       if (volume !== undefined) params.volume = volume;
       const emotion = pickString(node.data.emotion);
-      if (emotion) params.emotion = emotion;
-      params.format = pickString(node.data.format) === 'wav' ? 'wav' : 'mp3';
+      if (emotion) {
+        if (!EMOTIONS.includes(emotion)) throw badRequest(`emotion 需为 ${EMOTIONS.join(' / ')}`);
+        params.emotion = emotion;
+      }
+      const format = pickString(node.data.format) ?? 'mp3';
+      if (format !== 'mp3' && format !== 'wav') throw badRequest('format 需为 mp3 或 wav');
+      params.format = format;
     }
+
+    const seed = pickSeed(node.data.seed);
 
     validateBeforeEnqueue(kind, provider, {
       prompt,
@@ -169,7 +218,7 @@ export class GenerationService {
       negativePrompt: pickString(node.data.negativePrompt) ?? '',
       params,
       inputs: snapshot,
-      seed: pickSeed(node.data.seed),
+      seed,
     });
     this.queue.enqueueGeneration(generation.id);
     return generation;

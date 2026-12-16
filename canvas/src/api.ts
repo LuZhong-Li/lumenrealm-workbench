@@ -130,6 +130,8 @@ export interface CanvasData {
   nodes: CanvasNode[];
   edges: CanvasEdge[];
   assets: Record<string, AssetBrief>;
+  /** 镜头当前选用、但所属节点已被删除的 Take（保证前端与后端合成时看到同一份产物） */
+  looseTakes?: Take[];
 }
 
 export interface Generation {

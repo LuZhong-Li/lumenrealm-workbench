@@ -28,6 +28,26 @@ interface ElevenLabsVoice {
   labels?: Record<string, string>;
 }
 
+/** 把 16bit 小端单声道 PCM 包装成标准 WAV（output_format=pcm_44100 返回的是裸 PCM，没有 RIFF 头） */
+function wrapPcm16MonoAsWav(pcm: Uint8Array, sampleRate = 44100): Uint8Array {
+  const buffer = Buffer.alloc(44 + pcm.byteLength);
+  buffer.write('RIFF', 0, 'ascii');
+  buffer.writeUInt32LE(36 + pcm.byteLength, 4);
+  buffer.write('WAVE', 8, 'ascii');
+  buffer.write('fmt ', 12, 'ascii');
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(sampleRate, 24);
+  buffer.writeUInt32LE(sampleRate * 2, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write('data', 36, 'ascii');
+  buffer.writeUInt32LE(pcm.byteLength, 40);
+  Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).copy(buffer, 44);
+  return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+}
+
 /**
  * ElevenLabs TTS（POST /v1/text-to-speech/{voice_id}，直接返回音频字节）。
  * 鉴权头为 xi-api-key。
@@ -114,20 +134,21 @@ export class ElevenLabsProvider implements GenerationProvider {
     }
     const bytes = new Uint8Array(await res.arrayBuffer());
     if (bytes.byteLength === 0) throw new ProviderError('BAD_RESPONSE', 'ElevenLabs 返回了空音频', { retryable: false });
+    // wav：请求 pcm_44100（裸 PCM），自行补 WAV 头后再入库，否则产物无法播放/合成
+    const audioBytes = format === 'wav' ? wrapPcm16MonoAsWav(bytes, 44100) : bytes;
 
     const outputs: GenerationOutput[] = [
       {
         kind: 'audio',
-        data: bytes,
+        data: audioBytes,
         mimeType: format === 'wav' ? 'audio/wav' : 'audio/mpeg',
         ext: format === 'wav' ? 'wav' : 'mp3',
-        seedUsed: req.seed,
         meta: { model: req.model, voice: req.voice },
       },
     ];
     return {
       outputs,
-      seedUsed: req.seed,
+      // TTS 没有 seed 语义，不把请求里的 seed 冒充为实际使用的 seed
       cost: this.estimateCost(req) ?? undefined,
       raw: { chars: [...req.text].length },
     };

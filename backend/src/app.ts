@@ -33,12 +33,23 @@ export async function buildApp(config: AppConfig, options: CreateContextOptions 
       const status = err.code === 'INVALID_REQUEST' || err.code === 'UNSUPPORTED' ? 400 : 502;
       return reply.code(status).send({ error: { code: err.code, message: err.message } });
     }
+    const rawMessage = (err as Error).message ?? '';
+    if (/FOREIGN KEY constraint failed/i.test(rawMessage)) {
+      return reply.code(400).send({ error: { code: 'INVALID_REFERENCE', message: '引用的对象不存在或已被删除' } });
+    }
+    if (/UNIQUE constraint failed/i.test(rawMessage)) {
+      return reply.code(409).send({ error: { code: 'CONFLICT', message: '已存在相同的记录' } });
+    }
+    if (/CHECK constraint failed/i.test(rawMessage)) {
+      return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: '字段取值不合法' } });
+    }
     const status = (err as { statusCode?: number }).statusCode;
     if (status && status >= 400 && status < 500) {
       return reply.code(status).send({ error: { code: 'BAD_REQUEST', message: (err as Error).message } });
     }
     console.error('[server] 未处理异常', err);
-    return reply.code(500).send({ error: { code: 'INTERNAL', message: (err as Error).message ?? '服务器内部错误' } });
+    // 不把底层错误信息（SQLite 语句、文件路径等）回显给客户端
+    return reply.code(500).send({ error: { code: 'INTERNAL', message: '服务器内部错误，请查看服务端日志' } });
   });
 
   registerProjectRoutes(app, ctx);

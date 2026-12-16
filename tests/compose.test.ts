@@ -118,6 +118,39 @@ test('时间线：没有画面的片段跳过并给出警告；全部不可用�
   );
 });
 
+test('时间线：显式 Take 类型不符或已失效时只警告忽略，不回落到镜头当前选择', (t) => {
+  const s = setup();
+  t.after(s.cleanup);
+  const imageTake = s.mkTake('image', s.image.id);
+  const videoTake = s.mkTake('video', s.video.id);
+  setShotTake(s.db, s.shot.id, 'video', videoTake.id);
+
+  const wrongKind = createComposition(s.db, s.project.id, {
+    data: { clips: [{ id: 'c1', shotId: s.shot.id, videoTakeId: imageTake.id, durationMs: 1000 }] },
+  });
+  assert.throws(
+    () => s.compose.buildPlan(s.project, wrongKind),
+    (err: unknown) => (err as { code?: string }).code === 'EMPTY_TIMELINE' && /不匹配/.test((err as Error).message),
+  );
+
+  const missing = createComposition(s.db, s.project.id, {
+    data: { clips: [{ id: 'c1', shotId: s.shot.id, videoTakeId: 'take_missing', durationMs: 1000 }] },
+  });
+  assert.throws(
+    () => s.compose.buildPlan(s.project, missing),
+    (err: unknown) => (err as { code?: string }).code === 'EMPTY_TIMELINE' && /不存在/.test((err as Error).message),
+  );
+
+  // 显式指定的字幕 Take 被删除时，不应悄悄回落到镜头字幕
+  const explicitSub = createComposition(s.db, s.project.id, {
+    data: { clips: [{ id: 'c1', shotId: s.shot.id, imageTakeId: imageTake.id, subtitleTakeId: 'take_missing', durationMs: 1000 }] },
+  });
+  const { plan, warnings } = s.compose.buildPlan(s.project, explicitSub);
+  assert.equal(plan.clips.length, 1);
+  assert.ok(warnings.some((w) => /字幕/.test(w) && /不存在/.test(w)));
+  assert.equal(plan.clips[0].subtitleText, '台词A', '显式字幕版本失效时字幕文本回落到镜头文本');
+});
+
 test('时间线：悬空引用（节点/Take 已删除）按缺失处理', (t) => {
   const s = setup();
   t.after(s.cleanup);

@@ -60,7 +60,7 @@ pnpm dev          # 后端 http://127.0.0.1:8787 ，前端 http://localhost:5173
 3. 左侧「角色卡」→「＋ 角色」：填写姓名、外观提示词、默认音色（如 `mock-female`）。画布上出现引用该角色卡的节点。
 4. 在镜头检查器点「＋生图」「＋生视频」「＋配音」，或在画布左上角添加「提示词」节点；从节点右侧圆点拖到下游节点左侧圆点连线（也可在右侧检查器的「上游输入」确认连接）。
 5. 在节点或检查器点「▶ 保存并运行」：任务进入底部任务栏 → 完成后节点显示当前产物与版本；每次生成都写入 `generations`（提示词、模型、参数、seed、费用）。
-6. 修改上游节点提示词/参数/切换版本：自身/下游节点变为「待更新」（橙色），**不会自动重跑**，需要手动点「重新生成」。
+6. 修改生成节点的提示词/参数：该节点及下游变为「待更新」（橙色）；修改提示词/角色卡、增删连线、切换产物版本、删除上游等只标脏下游生成节点。**都不会自动重跑**，需要手动点「重新生成」。
 7. 生成产物会自动成为绑定镜头的选用 Take（已选用的尊重你的选择；可在镜头检查器的「镜头选用的产物」中改选）。
 8. 顶部切到「时间线」→「从分镜生成时间线」→ 检查片段（画面、配音、字幕、时长、顺序）→「🎬 导出 MP4 成片」或「✂ 导出剪映草稿」。完成后可在时间线页预览成片并看到导出路径。
 9. 右上角或左侧导航可进入「素材库」「任务队列」「设置」页面。
@@ -86,7 +86,7 @@ pnpm dev          # 后端 http://127.0.0.1:8787 ，前端 http://localhost:5173
 | `mock` | image / video / tts | 离线演示：PNG 渐变图（可复现）、1.5s 测试 MP4、正弦波 WAV。零费用 |
 | `seedream` | image | 火山方舟 Seedream（`POST /images/generations`），支持参考图 |
 | `seedance` | video | 火山方舟 Seedance（异步任务 + 轮询 + 下载），支持首帧/参考图 |
-| `elevenlabs` | tts | ElevenLabs（`POST /v1/text-to-speech/{voice_id}`） |
+| `elevenlabs` | tts | ElevenLabs（`POST /v1/text-to-speech/{voice_id}`）；`wav` 格式会为裸 PCM 补上标准 WAV 头 |
 
 > 模型 ID 与价格常量会随厂商版本变化：可在「设置」页用 JSON 覆盖模型列表，费用为估算值并写入生成记录的 `cost_note`（以官方账单为准）。新增厂商（Flux、Kling、Veo、豆包、MiniMax 等）只需实现 `GenerationProvider` 并在 `providers/src/index.ts` 注册。
 
@@ -107,15 +107,17 @@ data/
 
 ```powershell
 pnpm typecheck     # tsc --noEmit（后端 + providers + adapters + 前端）
-pnpm test          # 全部 23 项：schema / graph / providers / compose / workflow(端到端验收)
+pnpm test          # 全部 34 项：schema / graph / providers / compose / adapters / review-fixes / workflow(端到端验收)
 pnpm test:unit     # 单元测试（不依赖 ffmpeg）
 pnpm test:e2e      # 端到端：Mock 走完验收流程 + 真实 ffmpeg 导出 MP4 与剪映草稿
 ```
 
 - `tests/schema.test.ts`：迁移、外键级联、CHECK/UNIQUE 约束、连线约束
 - `tests/graph.test.ts`：下游计算、标脏传播、不自动重跑、上游输入解析（文本/角色外观/参考图/首帧）
-- `tests/providers.test.ts`：Mock 产物有效性；Seedream / Seedance / ElevenLabs 以假 fetch 验证请求结构、错误映射、费用与 seed
-- `tests/compose.test.ts`：时间线解析（视频优先/图片回落、显式 Take、字幕回落、缺失跳过、空时间线报错）
+- `tests/providers.test.ts`：Mock 产物有效性；Seedream / Seedance / ElevenLabs 以假 fetch 验证请求结构、错误映射、费用与 seed；响应体阶段的超时/取消、wav 头、图片格式嗅探
+- `tests/compose.test.ts`：时间线解析（视频优先/图片回落、显式 Take、字幕回落、失效/错类型显式 Take 警告、缺失跳过、空时间线报错）
+- `tests/adapters.test.ts`：字幕 SRT 清理、剪映草稿生成与取消
+- `tests/review-fixes.test.ts`：独立审查回归（Provider 配置二次保存/默认启用/默认模型归属、素材删除保护与上传/文件响应安全、各路径标脏传播、参数边界、引用归属与 404/400 语义）
 - `tests/workflow.test.ts`：一期验收主流程（角色卡 → 分镜 → 生图 → 生视频 → 配音 → 合成 → MP4/剪映草稿导出 → 失败重试 → 取消/中断恢复）
 
 ## 一期范围与已知限制
@@ -127,6 +129,10 @@ pnpm test:e2e      # 端到端：Mock 走完验收流程 + 真实 ffmpeg 导出 
 - 视频片段自带音轨不参与合成（音轨只来自配音 Take；无配音则铺静音）。
 - 发布记录表与发布适配器接口（`adapters/src/publish`）已预留，半自动发布在二期。
 - MCP 服务在二期开放；当前所有对象已通过 HTTP API 暴露，表结构与接口按产品化预留（无计费/多租户/权限）。
+- 素材仍被产物版本、角色卡、导出或发布记录引用时不能删除（返回 409 `ASSET_IN_USE`），需先解除引用；未引用的素材删除时会一并移除磁盘文件。
+- 取消生成任务只会停止本地等待与后续流程：对 Seedance 这类异步任务，上游可能仍在执行并计费，需到厂商控制台确认。
+- 上传文件按扩展名识别类型并拒绝 HTML/JS 等可执行类型；非图片/音视频/字幕类型（如 SVG）以附件方式下载并带沙箱 CSP。
+- 后端只监听回环地址；若通过 `LUMEN_HOST` 改成局域网地址，API 没有鉴权，启动时会给出警告，请自行评估风险。
 
 ## 参与贡献
 

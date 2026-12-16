@@ -11,6 +11,7 @@ import {
   type ExportJob,
   type Generation,
   type ProjectDetail,
+  type ProviderDefaults,
   type ProviderPublic,
   type Shot,
   type Take,
@@ -29,6 +30,7 @@ export interface WorkspaceValue {
   generations: Generation[];
   exports: ExportJob[];
   providers: ProviderPublic[];
+  providerDefaults: ProviderDefaults;
   selectedNodeId: string | null;
   selectedShotId: string | null;
   tab: 'canvas' | 'timeline';
@@ -61,7 +63,7 @@ export interface WorkspaceValue {
   addCharacterAsset: (characterId: string, assetId: string, role?: string) => Promise<void>;
   removeCharacterAsset: (characterId: string, assetId: string) => Promise<void>;
   // 时间线与导出
-  createComposition: (input?: { name?: string; episodeId?: string | null }) => Promise<Composition | null>;
+  createComposition: (input?: { name?: string; episodeId?: string | null; fromEpisode?: boolean }) => Promise<Composition | null>;
   patchComposition: (id: string, patch: { name?: string; data?: { clips: any[] } }) => Promise<void>;
   deleteComposition: (id: string) => Promise<void>;
   createExport: (compositionId: string | null, target: 'mp4' | 'jianying_draft', burnSubtitles?: boolean) => Promise<void>;
@@ -91,6 +93,8 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
   const [generations, setGenerations] = useState<Generation[]>([]);
   const [exports, setExports] = useState<ExportJob[]>([]);
   const [providers, setProviders] = useState<ProviderPublic[]>([]);
+  const [providerDefaults, setProviderDefaults] = useState<ProviderDefaults>({});
+  const refreshSeq = useRef(0);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedShotId, setSelectedShotId] = useState<string | null>(null);
   const [tab, setTab] = useState<'canvas' | 'timeline'>('canvas');
@@ -107,12 +111,15 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
 
   const refresh = useCallback(async () => {
     const pid = encodeURIComponent(projectId);
+    const seq = ++refreshSeq.current;
     const [d, c, g, e] = await Promise.all([
       api.get<ProjectDetail>(`/api/projects/${pid}`),
       api.get<CanvasData>(`/api/projects/${pid}/canvas`),
       api.get<{ items: Generation[] }>(`/api/generations?projectId=${pid}&limit=80`),
       api.get<{ items: ExportJob[] }>(`/api/exports?projectId=${pid}&limit=20`),
     ]);
+    // 只接受最新一次请求的结果：较慢的旧轮询响应返回时直接丢弃，避免覆盖较新的状态
+    if (seq !== refreshSeq.current) return;
     setDetail(d);
     setCanvas(c);
     setGenerations(g.items);
@@ -124,8 +131,11 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
     (async () => {
       try {
         await refresh();
-        const p = await api.get<{ providers: ProviderPublic[] }>('/api/providers');
-        if (!cancelled) setProviders(p.providers);
+        const p = await api.get<{ providers: ProviderPublic[]; defaults?: ProviderDefaults }>('/api/providers');
+        if (!cancelled) {
+          setProviders(p.providers);
+          setProviderDefaults(p.defaults ?? {});
+        }
       } catch (err) {
         if (!cancelled) setNotice({ text: errorMessage(err), kind: 'error' });
       } finally {
@@ -305,14 +315,15 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
   );
 
   const createComposition = useCallback(
-    async (input: { name?: string; episodeId?: string | null } = {}) => {
+    async (input: { name?: string; episodeId?: string | null; fromEpisode?: boolean } = {}) => {
       return mutate(() => api.post<Composition>(`/api/projects/${projectId}/compositions`, input));
     },
     [mutate, projectId],
   );
   const patchComposition = useCallback(
     async (id: string, patch: { name?: string; data?: { clips: any[] } }) => {
-      await mutate(() => api.patch(`/api/compositions/${id}`, patch), { silent: true });
+      // 失败时通过全局提示告知用户，不静默吞掉
+      await mutate(() => api.patch(`/api/compositions/${id}`, patch));
     },
     [mutate],
   );
@@ -343,6 +354,10 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
     const map: Record<string, TakeWithAsset> = {};
     for (const n of canvas?.nodes ?? []) {
       for (const t of n.takes ?? []) map[t.id] = { take: t, asset: t.assetId ? canvas?.assets[t.assetId] : undefined };
+    }
+    // 所属节点已删除、但仍被镜头选用的 Take
+    for (const t of canvas?.looseTakes ?? []) {
+      if (!map[t.id]) map[t.id] = { take: t, asset: t.assetId ? canvas?.assets[t.assetId] : undefined };
     }
     return map;
   }, [canvas]);
@@ -382,6 +397,7 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
     generations,
     exports,
     providers,
+    providerDefaults,
     selectedNodeId,
     selectedShotId,
     tab,

@@ -119,6 +119,13 @@ export function listAssetsByIds(db: Db, ids: string[]): Asset[] {
 
 // ---------- 画布节点与连线 ----------
 
+/** SQLite 里 dirty 存 0/1，对外的节点模型统一为 boolean */
+function mapNode(row: unknown): CanvasNode | undefined {
+  const node = camelRow<CanvasNode>(row);
+  if (node) node.dirty = Boolean(node.dirty);
+  return node;
+}
+
 export function insertNode(
   db: Db,
   input: {
@@ -155,11 +162,11 @@ export function insertNode(
 }
 
 export function getNode(db: Db, id: string): CanvasNode | undefined {
-  return camelRow<CanvasNode>(db.prepare('SELECT * FROM canvas_nodes WHERE id = ?').get(id));
+  return mapNode(db.prepare('SELECT * FROM canvas_nodes WHERE id = ?').get(id));
 }
 
 export function listNodes(db: Db, projectId: string): CanvasNode[] {
-  return camelRows<CanvasNode>(db.prepare('SELECT * FROM canvas_nodes WHERE project_id = ? ORDER BY created_at, id').all(projectId));
+  return (db.prepare('SELECT * FROM canvas_nodes WHERE project_id = ? ORDER BY created_at, id').all(projectId) as unknown[]).map((r) => mapNode(r)!);
 }
 
 const NODE_COLUMNS: Record<string, string> = {
@@ -399,10 +406,12 @@ export interface InsertTakeInput {
   meta?: Record<string, unknown>;
 }
 
-export function nextTakeVersion(db: Db, nodeId: string | null, kind: TakeKind): number {
+export function nextTakeVersion(db: Db, nodeId: string | null, kind: TakeKind, generationId?: string): number {
   if (!nodeId) {
-    // 没有绑定节点时，按 project 维度由调用方决定；这里退化为 1 并依赖调用方显式传版本
-    return 1;
+    // 节点已删除或未绑定节点：按「同一次生成 + 同类型」递增（一次生成通常只产生 1 个同类型 Take）
+    if (!generationId) return 1;
+    const row = db.prepare('SELECT COUNT(*) + 1 AS next FROM takes WHERE generation_id = ? AND kind = ?').get(generationId, kind) as { next: number };
+    return row.next;
   }
   const row = db.prepare('SELECT COALESCE(MAX(version), 0) + 1 AS next FROM takes WHERE node_id = ? AND kind = ?').get(nodeId, kind) as { next: number };
   return row.next;
@@ -410,7 +419,7 @@ export function nextTakeVersion(db: Db, nodeId: string | null, kind: TakeKind): 
 
 export function insertTake(db: Db, input: InsertTakeInput, version?: number): Take {
   const id = newId('take');
-  const ver = version ?? nextTakeVersion(db, input.nodeId ?? null, input.kind);
+  const ver = version ?? nextTakeVersion(db, input.nodeId ?? null, input.kind, input.generationId);
   db.prepare(
     `INSERT INTO takes (id, generation_id, project_id, node_id, shot_id, kind, asset_id, text_content, label, version, meta_json, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

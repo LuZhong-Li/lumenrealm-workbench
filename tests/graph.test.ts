@@ -47,11 +47,11 @@ test('markDirty：只标脏自身/下游，不碰上游与无关节点，也不�
 
   const affected = markDirty(db, imageNode.id, '节点配置已修改', { includeSelf: true }).sort();
   assert.deepEqual(affected, [imageNode.id, videoNode.id].sort());
-  assert.equal(getNode(db, imageNode.id)!.dirty, 1);
-  assert.equal(getNode(db, videoNode.id)!.dirty, 1);
+  assert.equal(getNode(db, imageNode.id)!.dirty, true);
+  assert.equal(getNode(db, videoNode.id)!.dirty, true);
   assert.equal(getNode(db, imageNode.id)!.dirtyReason, '节点配置已修改');
   for (const clean of [charNode, promptNode, ttsNode, isolated]) {
-    assert.equal(getNode(db, clean.id)!.dirty, 0, `${clean.title} 不应被标脏`);
+    assert.equal(getNode(db, clean.id)!.dirty, false, `${clean.title} 不应被标脏`);
     assert.equal(getNode(db, clean.id)!.dirtyReason, null);
   }
   const genCount = (db.prepare('SELECT COUNT(*) AS c FROM generations WHERE project_id = ?').get(project.id) as { c: number }).c;
@@ -63,8 +63,8 @@ test('markDirty：不含自身时用于"切换产物版本"只标脏下游', () 
   const { db, imageNode, videoNode } = setup();
   const affected = markDirty(db, imageNode.id, '切换产物版本', { includeSelf: false });
   assert.deepEqual(affected, [videoNode.id]);
-  assert.equal(getNode(db, imageNode.id)!.dirty, 0);
-  assert.equal(getNode(db, videoNode.id)!.dirty, 1);
+  assert.equal(getNode(db, imageNode.id)!.dirty, false);
+  assert.equal(getNode(db, videoNode.id)!.dirty, true);
   db.close();
 });
 

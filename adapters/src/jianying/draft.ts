@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import fs from 'node:fs';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { RenderPlan } from '../types.ts';
+import { RenderCancelledError } from '../ffmpeg/render.ts';
 
 /**
  * 导出剪映（CapCut 国内版）草稿的简化结构，用于把时间线映射为可继续在剪映里精修的工程。
@@ -13,6 +14,7 @@ export interface JianyingDraftOptions {
   /** 是否把素材复制到草稿目录（默认 true，便于整体移动） */
   copyMedia?: boolean;
   onLog?: (line: string) => void;
+  signal?: AbortSignal;
 }
 
 export interface JianyingDraftResult {
@@ -23,6 +25,10 @@ export interface JianyingDraftResult {
 }
 
 const US = 1000; // 1ms = 1000 微秒，剪映时间单位为微秒
+
+function checkAbort(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new RenderCancelledError();
+}
 
 function baseSegment(id: string, materialId: string, startUs: number, durationUs: number, renderIndex: number) {
   return {
@@ -39,10 +45,11 @@ function baseSegment(id: string, materialId: string, startUs: number, durationUs
   };
 }
 
-export function writeJianyingDraft(plan: RenderPlan, options: JianyingDraftOptions): JianyingDraftResult {
+export async function writeJianyingDraft(plan: RenderPlan, options: JianyingDraftOptions): Promise<JianyingDraftResult> {
+  checkAbort(options.signal);
   const draftDir = path.resolve(options.outputDir);
   const mediaDir = path.join(draftDir, 'materials');
-  fs.mkdirSync(mediaDir, { recursive: true });
+  await fs.mkdir(mediaDir, { recursive: true });
   const copyMedia = options.copyMedia ?? true;
 
   const videos: Array<Record<string, unknown>> = [];
@@ -55,25 +62,27 @@ export function writeJianyingDraft(plan: RenderPlan, options: JianyingDraftOptio
   const outputs: string[] = [];
   let cursorUs = 0;
 
-  const materialize = (src: string): string => {
+  const materialize = async (src: string): Promise<string> => {
     const name = `${outputs.length}_${path.basename(src)}`;
     const dest = path.join(mediaDir, name);
+    checkAbort(options.signal);
     if (copyMedia) {
-      fs.copyFileSync(src, dest);
-      mediaFiles.push(dest);
+      await fs.copyFile(src, dest);
     } else {
-      fs.symlinkSync(src, dest);
+      await fs.symlink(src, dest);
     }
     outputs.push(dest);
+    mediaFiles.push(dest);
     return dest;
   };
 
   for (const clip of plan.clips) {
+    checkAbort(options.signal);
     const startUs = cursorUs;
     const durationUs = Math.round(clip.durationMs * US);
 
     if (clip.videoPath) {
-      const materialPath = materialize(clip.videoPath);
+      const materialPath = await materialize(clip.videoPath);
       const matId = randomUUID();
       videos.push({
         id: matId,
@@ -87,7 +96,7 @@ export function writeJianyingDraft(plan: RenderPlan, options: JianyingDraftOptio
       });
       videoSegments.push(baseSegment(randomUUID(), matId, startUs, durationUs, videoSegments.length));
     } else if (clip.imagePath) {
-      const materialPath = materialize(clip.imagePath);
+      const materialPath = await materialize(clip.imagePath);
       const matId = randomUUID();
       videos.push({
         id: matId,
@@ -103,7 +112,7 @@ export function writeJianyingDraft(plan: RenderPlan, options: JianyingDraftOptio
     }
 
     if (clip.audioPath) {
-      const materialPath = materialize(clip.audioPath);
+      const materialPath = await materialize(clip.audioPath);
       const matId = randomUUID();
       audios.push({ id: matId, type: 'extract_music', path: materialPath, name: path.basename(clip.audioPath), duration: durationUs });
       audioSegments.push(baseSegment(randomUUID(), matId, startUs, durationUs, audioSegments.length));
@@ -121,6 +130,7 @@ export function writeJianyingDraft(plan: RenderPlan, options: JianyingDraftOptio
     cursorUs += durationUs;
   }
 
+  checkAbort(options.signal);
   const content = {
     draft_id: randomUUID(),
     draft_name: plan.projectName,
@@ -137,8 +147,8 @@ export function writeJianyingDraft(plan: RenderPlan, options: JianyingDraftOptio
   };
 
   const contentFile = path.join(draftDir, 'draft_content.json');
-  fs.writeFileSync(contentFile, JSON.stringify(content, null, 2), 'utf8');
-  fs.writeFileSync(path.join(draftDir, 'draft_meta_info.json'), JSON.stringify({ draft_name: plan.projectName, draft_fold_path: draftDir }, null, 2), 'utf8');
+  await fs.writeFile(contentFile, JSON.stringify(content, null, 2), 'utf8');
+  await fs.writeFile(path.join(draftDir, 'draft_meta_info.json'), JSON.stringify({ draft_name: plan.projectName, draft_fold_path: draftDir }, null, 2), 'utf8');
   options.onLog?.(`已生成剪映草稿：${contentFile}`);
   return { draftDir, contentFile, durationMs: Math.round(cursorUs / US), mediaFiles };
 }

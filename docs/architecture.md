@@ -94,9 +94,12 @@ assets n─n tags (asset_tags)；assets 全局唯一 sha256
 设计要点：
 
 - **当前产物**：`canvas_nodes.current_take_id` 由应用层维护（不加外键，避免与 `takes` 循环引用）；节点当前 Take、镜头选用 Take 都存在数据库里，导出可随时复现。
-- **标脏**：节点 `data`/`refId` 变化 → 标脏自身及全部下游；切换 `currentTakeId` → 只标脏下游；拖动/改标题不标脏；镜头提示词/台词/字幕/时长变化 → 标脏绑定该镜头的节点；角色卡内容变化 → 标脏引用它的角色节点及下游。节点重新生成成功会清除自身脏标记，并 (重新) 标脏下游。任何标脏都不创建生成任务。
+- **标脏**：生成类节点（image / video / tts）的 `data` 变化 → 标脏自身及全部下游；`prompt` / `character` 节点不可生成，只标脏下游；切换 `currentTakeId` → 只标脏下游；拖动/改位置不标脏；新增/移除连线 → 标脏目标节点及其下游；删除节点 / 角色卡 → 标脏原下游节点；修改节点 `shotId` 绑定 → 标脏该生成节点及下游；镜头提示词/台词/字幕/时长变化、删除镜头或分集 → 标脏绑定该镜头的生成节点（删除镜头/分集时同时清理时间线里引用它们的片段）；角色卡外观/设定/默认音色变化、角色改名（外观提示词为空时）→ 标脏引用它的角色节点的下游。节点重新生成成功会清除自身脏标记，并 (重新) 标脏下游。任何标脏都不创建生成任务。API 返回的节点 `dirty` 为布尔值。
 - **自动选用规则**：生成成功后节点 `current_take_id` 指向新 Take；若节点绑定了镜头且该镜头对应角色（image/video/audio/subtitle）尚未有选用，则自动选用，已有选用则保留用户选择。
-- **素材去重**：`assets.sha256 UNIQUE` + 文件内容寻址；上传、生成产物、导出成片共用同一素材库。删除项目不会删除素材，删除素材在无引用时删除磁盘文件。
+- **素材去重与删除保护**：`assets.sha256 UNIQUE` + 文件内容寻址；上传、生成产物、导出成片共用同一素材库。删除项目不会删除素材；素材仍被 `takes`、`character_assets`、`exports.output_asset_id`、`publish_records.video_asset_id` 引用时拒绝删除（409 `ASSET_IN_USE`），无引用时删除记录与磁盘文件。上传按扩展名识别类型并拒绝 HTML/JS 等可执行类型；`/api/assets/:id/file` 带 `X-Content-Type-Options: nosniff`，非内联安全类型（如 SVG）以附件下载并带沙箱 CSP。
+- **Provider 配置默认启用**：无配置行与只更新 `baseUrl` / `models` 的新配置行都视为启用（`enabled=1`），只有显式 PATCH `enabled=false` 才停用。默认模型只能选择该 Provider 模型列表内、且支持对应类型的模型。
+- **参数与引用校验**：`createForNode` 对宽高（64–8192，需成对）、张数 1–4、时长 2–12s、分辨率/画质/画幅枚举、seed 整数范围、TTS 语速 0.5–2 等做边界校验，越界直接 400 而不是静默丢弃；时间线保存时校验片段引用的镜头与显式 Take 存在、类型匹配且属于同一项目，片段 id 不可重复；节点 `currentTakeId` 必须属于本节点且类型匹配；节点 `refId`/`shotId` 与镜头 `takes` 均校验同项目归属。
+- **镜头删除与时间线**：删除镜头/分集时，时间线里引用它的片段会被移除（`compositions.data.clips` 同步清理）；已选用的 Take 仍保留在素材库与 `takes` 表中；被镜头选用但所属节点已删除的 Take 由画布接口的 `looseTakes` 一并返回，保证前端与后端看到同一份产物。
 - **队列事实来源**：`generations.status` 与 `exports.status`；单进程串行队列启动时把遗留的 `running` 标为 `failed / INTERRUPTED`，继续处理 `queued`；取消排队任务直接置 `canceled`，取消执行中任务通过 AbortSignal 中止 Provider 调用。重试会复制一份记录（`retry_of` 指向原记录），原记录保留。
 - **索引**：`generations(project_id, created_at)`、`generations(node_id, created_at)`、`generations(status, queued_at)`、`takes(node_id, kind, version)`、`canvas_nodes(project_id)`、`canvas_nodes(shot_id)`、`export`/`composition` 按项目、`episodes`/`shots` 按排序等。
 
@@ -175,7 +178,7 @@ interface GenerationProvider {
 | `RATE_LIMIT` | 429 | 是 |
 | `CONTENT_POLICY` | 审核/敏感内容拒绝 | 否 |
 | `TIMEOUT` / `UPSTREAM` | 超时、网络错误、5xx | 是 |
-| `CANCELLED` | `ctx.signal` 被中止（队列记为 `canceled`） | — |
+| `CANCELLED` | `ctx.signal` 被中止（队列状态记为 `canceled`，记录 `error_code = CANCELED`） | — |
 | `BAD_RESPONSE` | 响应无法解析或缺少产物 | 否 |
 
 队列对结果的处理（`backend/src/services/queue.ts`）：
@@ -185,7 +188,9 @@ interface GenerationProvider {
 3. 每个输出写入素材库（`source='generation'`）并追加 `takes`（版本号递增）；
 4. 写入 `seed_used`、`provider_request_id`、`cost_*`（Provider 未返回费用时退回 `estimateCost`），状态置 `succeeded`；
 5. 更新节点当前 Take、清自身脏、标脏下游；镜头未选用该角色时自动选用；
-6. 失败写入 `error_code / error_message`，不产生 Take；`ProviderError('CANCELLED')` 记为 `canceled`。
+6. 失败写入 `error_code / error_message`，不产生 Take；`ProviderError('CANCELLED')` 记为 `canceled`（`error_code = CANCELED`）。
+
+实现细节：Provider 返回后会再次检查取消信号（忽略取消信号的 Provider 不会被记为成功）；产物入库、Take 追加、状态与节点/镜头更新在同一 SQLite 事务内完成，失败整体回滚，不留下半成品 Take。`rawFetch` 在超时计时器与取消监听仍生效期间读完整个响应体，避免读取 body 卡住时既不能超时也不能取消。
 
 ### 已实现 Provider
 
@@ -276,7 +281,7 @@ Lumenrealm工作台/
 │        ├─ TaskDock.tsx              画布底部任务栏
 │        └─ focus.ts                  「定位节点」事件与待处理状态
 ├─ scripts/dev.mjs                    同时启动后端 watch 与 Vite
-├─ tests/                             schema / graph / providers / compose / workflow(端到端) + helpers
+├─ tests/                             schema / graph / providers / compose / adapters / review-fixes / workflow(端到端) + helpers
 └─ data/（gitignore）                  运行期数据：lumenrealm.db、assets/、exports/、secrets.json、tmp/
 ```
 

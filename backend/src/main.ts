@@ -14,6 +14,9 @@ async function main(): Promise<void> {
   console.log(`  API:    http://${config.host}:${config.port}/api/health`);
   console.log(`  界面:   http://${config.host}:${config.port}/`);
   console.log(`  数据目录: ${config.dataDir}`);
+  if (config.host !== '127.0.0.1' && config.host !== 'localhost' && config.host !== '::1') {
+    console.warn(`  警告: 当前监听 ${config.host}，API 无鉴权，局域网内其他设备可访问并修改数据（含 Provider 配置与密钥设置）。`);
+  }
 
   const shutdown = () => {
     app.close().finally(() => {

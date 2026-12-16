@@ -144,6 +144,7 @@ function CanvasInner() {
   const rf = useReactFlow();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef<string | null>(null);
+  const pendingPosRef = useRef<{ id: string; x: number; y: number } | null>(null);
   const [rfNodes, setRfNodes] = useState<Node[]>([]);
 
   const serverNodes = ws.canvas?.nodes;
@@ -155,11 +156,24 @@ function CanvasInner() {
       const prevById = new Map(prev.map((p) => [p.id, p]));
       return list.map((n) => {
         const old = prevById.get(n.id);
-        const keepLocal = draggingRef.current === n.id && old;
+        let position = { x: n.positionX, y: n.positionY };
+        if (old && draggingRef.current === n.id) {
+          position = old.position;
+        } else {
+          const pending = pendingPosRef.current;
+          if (pending && pending.id === n.id) {
+            if (n.positionX === pending.x && n.positionY === pending.y) {
+              pendingPosRef.current = null; // 服务端已确认拖拽后的坐标
+            } else if (old) {
+              // 保存尚未被服务端确认前，忽略在途轮询里的旧坐标，避免节点被弹回原位
+              position = old.position;
+            }
+          }
+        }
         return {
           id: n.id,
           type: 'work',
-          position: keepLocal ? old.position : { x: n.positionX, y: n.positionY },
+          position,
           data: { node: n },
           selected: n.id === selectedNodeId,
           draggable: true,
@@ -290,8 +304,16 @@ function CanvasInner() {
           draggingRef.current = node.id;
         }}
         onNodeDragStop={(_, node) => {
+          const x = Math.round(node.position.x);
+          const y = Math.round(node.position.y);
           draggingRef.current = null;
-          void ws.patchNode(node.id, { x: Math.round(node.position.x), y: Math.round(node.position.y) });
+          pendingPosRef.current = { id: node.id, x, y };
+          void ws.patchNode(node.id, { x, y }).then((res) => {
+            if (!res && pendingPosRef.current?.id === node.id) {
+              pendingPosRef.current = null;
+              void ws.refresh();
+            }
+          });
         }}
         fitView
         fitViewOptions={{ padding: 0.25, maxZoom: 1 }}

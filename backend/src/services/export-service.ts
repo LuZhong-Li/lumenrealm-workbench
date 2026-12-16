@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { renderMp4, RenderCancelledError, writeJianyingDraft } from '../../../adapters/src/index.ts';
+import { FfmpegError, renderMp4, RenderCancelledError, writeJianyingDraft } from '../../../adapters/src/index.ts';
 import type { AppConfig } from '../config.ts';
 import type { Db } from '../db/connection.ts';
 import { getExport, getComposition, getSetting, listCompositions, updateExport } from '../db/repositories/outputs.ts';
@@ -61,37 +61,45 @@ export class ExportService {
       if (job.target === 'mp4') {
         const outputPath = path.join(outDir, `export_${stamp}.mp4`);
         const workDir = path.join(outDir, 'work');
-        const result = await renderMp4(plan, {
-          ffmpegPath: getSetting(this.db, 'ffmpegPath', this.config.ffmpegPath) || this.config.ffmpegPath,
-          outputPath,
-          workDir,
-          onLog: log,
-          signal,
-        });
-        fs.rmSync(workDir, { recursive: true, force: true });
-        const bytes = new Uint8Array(fs.readFileSync(outputPath));
-        const { asset } = this.assets.putBytes(bytes, {
-          mimeType: 'video/mp4',
-          ext: 'mp4',
-          source: 'export',
-          originalName: `${project.name}_${stamp}.mp4`,
-          width: plan.width,
-          height: plan.height,
-          durationMs: result.durationMs,
-        });
-        logs.push(`[完成] 共 ${plan.clips.length} 个片段，总时长 ${(result.durationMs / 1000).toFixed(2)}s → ${outputPath}`);
-        flush(true);
-        updateExport(this.db, exportId, {
-          status: 'succeeded',
-          outputAssetId: asset.id,
-          outputPath,
-          finishedAt: nowIso(),
-          log: logs.join('\n').slice(-MAX_LOG),
-          errorMessage: null,
-        });
+        try {
+          const result = await renderMp4(plan, {
+            ffmpegPath: getSetting(this.db, 'ffmpegPath', this.config.ffmpegPath) || this.config.ffmpegPath,
+            outputPath,
+            workDir,
+            onLog: log,
+            signal,
+          });
+          const bytes = new Uint8Array(fs.readFileSync(outputPath));
+          const { asset } = this.assets.putBytes(bytes, {
+            mimeType: 'video/mp4',
+            ext: 'mp4',
+            source: 'export',
+            originalName: `${project.name}_${stamp}.mp4`,
+            width: plan.width,
+            height: plan.height,
+            durationMs: result.durationMs,
+          });
+          logs.push(`[完成] 共 ${plan.clips.length} 个片段，总时长 ${(result.durationMs / 1000).toFixed(2)}s → ${outputPath}`);
+          flush(true);
+          updateExport(this.db, exportId, {
+            status: 'succeeded',
+            outputAssetId: asset.id,
+            outputPath,
+            finishedAt: nowIso(),
+            log: logs.join('\n').slice(-MAX_LOG),
+            errorMessage: null,
+          });
+        } finally {
+          // 无论成功、失败还是取消都清理中间文件
+          try {
+            fs.rmSync(workDir, { recursive: true, force: true });
+          } catch {
+            /* 文件句柄尚未释放时忽略，下次导出前会整体清理 outDir */
+          }
+        }
       } else {
         const draftDir = path.join(outDir, `jianying_draft_${stamp}`);
-        const result = writeJianyingDraft(plan, { outputDir: draftDir, onLog: log });
+        const result = await writeJianyingDraft(plan, { outputDir: draftDir, onLog: log, signal });
         logs.push(`[完成] 剪映草稿共 ${plan.clips.length} 个片段 → ${result.draftDir}`);
         flush(true);
         updateExport(this.db, exportId, {
@@ -105,10 +113,12 @@ export class ExportService {
     } catch (err) {
       const canceled = signal?.aborted || err instanceof RenderCancelledError;
       const message = (err as Error).message ?? String(err);
+      const stderrTail = err instanceof FfmpegError && err.stderrTail ? err.stderrTail.trim().slice(-1500) : '';
+      if (stderrTail) logs.push(`[ffmpeg stderr]\n${stderrTail}`);
       logs.push(canceled ? '[取消] 导出已取消' : `[失败] ${message}`);
       updateExport(this.db, exportId, {
         status: canceled ? 'canceled' : 'failed',
-        errorMessage: canceled ? '用户取消' : message,
+        errorMessage: canceled ? '用户取消' : stderrTail ? `${message}：${stderrTail.split('\n').slice(-3).join(' | ').slice(-500)}` : message,
         finishedAt: nowIso(),
         log: logs.join('\n').slice(-MAX_LOG),
       });

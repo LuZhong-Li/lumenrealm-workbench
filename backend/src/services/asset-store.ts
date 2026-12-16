@@ -5,6 +5,7 @@ import type { AppConfig } from '../config.ts';
 import type { Db } from '../db/connection.ts';
 import type { Asset } from '../db/models.ts';
 import { getAsset, getAssetBySha, insertAsset, setAssetTags } from '../db/repositories/canvas.ts';
+import { AppError, badRequest } from '../errors.ts';
 
 const MIME_EXT: Record<string, string> = {
   'image/png': 'png',
@@ -47,6 +48,49 @@ const EXT_MIME: Record<string, string> = {
 export function mimeFromFilename(filename: string): string {
   const ext = filename.split('.').pop()?.toLowerCase() ?? '';
   return EXT_MIME[ext] ?? 'application/octet-stream';
+}
+
+/** 可内联在页面里安全展示的类型（其余一律按附件下载并加沙箱 CSP） */
+export function isInlineSafeMime(mimeType: string): boolean {
+  return /^(image\/(png|jpeg|webp|gif)|video\/[a-z0-9.+-]+|audio\/[a-z0-9.+-]+|application\/x-subrip)$/i.test(mimeType);
+}
+
+/** 明确拒绝上传的类型（可执行脚本/标记语言），避免同源存储型 XSS */
+const DANGEROUS_UPLOAD_MIME = /^(text\/html|application\/xhtml\+xml|text\/javascript|application\/javascript|application\/ecmascript|text\/xml|application\/xml|x-shockwave-flash)$/i;
+
+/**
+ * 上传文件的 MIME 解析：优先按扩展名映射（不信任客户端声明的类型）；
+ * 扩展名未知时才参考客户端声明，且拒绝可执行/标记类类型。
+ */
+export function resolveUploadMime(filename: string, declared?: string | null): string {
+  const declaredNorm = declared?.trim().toLowerCase() || undefined;
+  const derived = mimeFromFilename(filename);
+  if (derived !== 'application/octet-stream') {
+    if (DANGEROUS_UPLOAD_MIME.test(derived)) throw badRequest(`不支持上传该类型的文件：${derived}`);
+    return derived;
+  }
+  if (!declaredNorm) return 'application/octet-stream';
+  if (DANGEROUS_UPLOAD_MIME.test(declaredNorm)) throw badRequest(`不支持上传该类型的文件：${declaredNorm}`);
+  if (/^(image|video|audio)\/[a-z0-9.+-]+$/.test(declaredNorm)) return declaredNorm;
+  return 'application/octet-stream';
+}
+
+export interface AssetReferences {
+  takes: number;
+  characterAssets: number;
+  exports: number;
+  publishRecords: number;
+  total: number;
+}
+
+/** 统计素材被哪些记录引用：被引用的素材不允许删除，避免 Take / 导出记录静默失效 */
+export function assetReferences(db: Db, assetId: string): AssetReferences {
+  const count = (sql: string) => Number((db.prepare(sql).get(assetId) as { c: number }).c);
+  const takes = count('SELECT COUNT(*) AS c FROM takes WHERE asset_id = ?');
+  const characterAssets = count('SELECT COUNT(*) AS c FROM character_assets WHERE asset_id = ?');
+  const exportsCount = count('SELECT COUNT(*) AS c FROM exports WHERE output_asset_id = ?');
+  const publishRecords = count('SELECT COUNT(*) AS c FROM publish_records WHERE video_asset_id = ?');
+  return { takes, characterAssets, exports: exportsCount, publishRecords, total: takes + characterAssets + exportsCount + publishRecords };
 }
 
 function kindFromMime(mimeType: string, ext?: string): Asset['kind'] {
@@ -121,20 +165,33 @@ export class AssetStore {
     return fs.existsSync(this.absolutePath(asset));
   }
 
-  /** 删除表记录，并在没有其他记录引用同一文件时删除磁盘文件 */
+  /** 删除未被引用的素材（表记录 + 磁盘文件）；仍被 Take / 角色卡 / 导出 / 发布记录引用时抛 409 */
   remove(assetId: string): boolean {
     const asset = getAsset(this.db, assetId);
     if (!asset) return false;
-    const res = this.db.prepare('DELETE FROM assets WHERE id = ?').run(assetId);
-    const stillReferenced = this.db.prepare('SELECT 1 FROM assets WHERE storage_path = ? LIMIT 1').get(asset.storagePath);
-    if (!stillReferenced) {
-      try {
-        fs.unlinkSync(this.absolutePath(asset));
-      } catch {
-        /* 文件已不存在则忽略 */
-      }
+    const refs = assetReferences(this.db, assetId);
+    if (refs.total > 0) {
+      const parts: string[] = [];
+      if (refs.takes) parts.push(`产物版本 ${refs.takes}`);
+      if (refs.characterAssets) parts.push(`角色卡 ${refs.characterAssets}`);
+      if (refs.exports) parts.push(`导出记录 ${refs.exports}`);
+      if (refs.publishRecords) parts.push(`发布记录 ${refs.publishRecords}`);
+      throw new AppError(409, 'ASSET_IN_USE', `该素材仍被引用（${parts.join('、')}），无法删除；请先解除引用或删除相关记录`);
     }
-    return Number(res.changes) > 0;
+    this.db.exec('BEGIN');
+    try {
+      this.db.prepare('DELETE FROM assets WHERE id = ?').run(assetId);
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+    try {
+      fs.unlinkSync(this.absolutePath(asset));
+    } catch {
+      /* 文件已不存在则忽略 */
+    }
+    return true;
   }
 }
 

@@ -107,9 +107,13 @@ export class TaskQueue {
     return false;
   }
 
-  /** 当前队列（含正在执行的任务）全部完成时 resolve */
-  whenIdle(): Promise<void> {
-    return this.chain;
+  /** 当前队列（含正在执行的任务）全部完成时 resolve；期间若有新任务排入，继续等到新任务也完成 */
+  async whenIdle(): Promise<void> {
+    let chain: Promise<void>;
+    do {
+      chain = this.chain;
+      await chain;
+    } while (chain !== this.chain);
   }
 
   private kick(): void {
@@ -251,76 +255,91 @@ export class TaskQueue {
         pollIntervalMs: typeof (providerConfig?.extra as any)?.pollIntervalMs === 'number' ? (providerConfig!.extra as any).pollIntervalMs : undefined,
       };
       const result: GenerationResult = await provider.generate(request, ctx);
+      // Provider 可能在忽略取消信号的情况下返回结果：取消后不再确认产物
+      if (controller.signal.aborted) {
+        throw new ProviderError('CANCELLED', '任务已取消');
+      }
       if (!result.outputs || result.outputs.length === 0) {
         throw new ProviderError('BAD_RESPONSE', 'Provider 未返回任何产物', { retryable: false });
       }
 
-      const createdTakes: Array<{ id: string; kind: TakeKind }> = [];
-      for (const out of result.outputs) {
-        let assetId: string | null = null;
-        if (out.data) {
-          const { asset } = assets.putBytes(out.data, {
-            mimeType: out.mimeType,
-            ext: out.ext,
-            source: 'generation',
-            width: out.width ?? null,
-            height: out.height ?? null,
-            durationMs: out.durationMs ?? null,
-          });
-          assetId = asset.id;
-        } else if (!out.text) {
-          throw new ProviderError('BAD_RESPONSE', 'Provider 返回的产物既没有二进制数据也没有文本', { retryable: false });
-        }
-        const take = insertTake(db, {
-          generationId,
-          projectId: gen.projectId,
-          nodeId: gen.nodeId,
-          shotId: gen.shotId,
-          kind: out.kind,
-          assetId,
-          textContent: out.text ?? null,
-          meta: {
-            providerId: gen.providerId,
-            modelId: gen.modelId,
-            seedUsed: out.seedUsed ?? result.seedUsed ?? null,
-            ...(out.meta ?? {}),
-          },
-        });
-        createdTakes.push({ id: take.id, kind: take.kind });
-      }
-
       const cost = result.cost ?? provider.estimateCost?.(request) ?? { amount: 0, currency: 'CNY' };
       const seedUsedValue = result.seedUsed ?? result.outputs[0]?.seedUsed ?? gen.seed;
-      updateGeneration(db, generationId, {
-        status: 'succeeded',
-        finishedAt: nowIso(),
-        seedUsed: seedUsedValue === undefined || seedUsedValue === null ? null : String(seedUsedValue),
-        providerRequestId: result.providerRequestId ?? null,
-        costAmount: Number(cost.amount) || 0,
-        costCurrency: cost.currency || 'CNY',
-        costNote: cost.note ?? null,
-        progress: { phase: 'done', percent: 100 },
-        errorCode: null,
-        errorMessage: null,
-      });
 
-      // 更新节点当前产物、清除自身脏标记、标脏下游（不自动重跑）
-      const node = gen.nodeId ? getNode(db, gen.nodeId) : undefined;
-      if (node) {
-        const wantedKind = NODE_KIND_TO_TAKE_KIND[node.kind];
-        const preferred = createdTakes.find((t) => t.kind === wantedKind) ?? createdTakes[0];
-        updateNode(db, node.id, { currentTakeId: preferred.id, dirty: false, dirtyReason: null, dirtyAt: null });
-        markDirty(db, node.id, `上游「${node.title || node.kind}」已重新生成，下游需要确认或重新生成`, { includeSelf: false });
-      }
+      // 产物入库、Take 追加、状态更新、节点与镜头更新放在同一事务：任一步失败整体回滚，不留下半成品 Take
+      db.exec('BEGIN');
+      try {
+        const createdTakes: Array<{ id: string; kind: TakeKind }> = [];
+        for (const out of result.outputs) {
+          let assetId: string | null = null;
+          if (out.data) {
+            const { asset } = assets.putBytes(out.data, {
+              mimeType: out.mimeType,
+              ext: out.ext,
+              source: 'generation',
+              width: out.width ?? null,
+              height: out.height ?? null,
+              durationMs: out.durationMs ?? null,
+            });
+            assetId = asset.id;
+          } else if (!out.text) {
+            throw new ProviderError('BAD_RESPONSE', 'Provider 返回的产物既没有二进制数据也没有文本', { retryable: false });
+          }
+          const take = insertTake(db, {
+            generationId,
+            projectId: gen.projectId,
+            nodeId: gen.nodeId,
+            shotId: gen.shotId,
+            kind: out.kind,
+            assetId,
+            textContent: out.text ?? null,
+            meta: {
+              providerId: gen.providerId,
+              modelId: gen.modelId,
+              seedUsed: out.seedUsed ?? result.seedUsed ?? null,
+              ...(out.meta ?? {}),
+            },
+          });
+          createdTakes.push({ id: take.id, kind: take.kind });
+        }
 
-      // 镜头尚未选择该角色产物时自动选用；已选择则尊重用户选择
-      if (gen.shotId) {
-        for (const t of createdTakes) {
-          const role = TAKE_KIND_TO_SHOT_ROLE[t.kind];
-          if (role && !getShotTake(db, gen.shotId, role)) {
-            setShotTake(db, gen.shotId, role, t.id);
+        updateGeneration(db, generationId, {
+          status: 'succeeded',
+          finishedAt: nowIso(),
+          seedUsed: seedUsedValue === undefined || seedUsedValue === null ? null : String(seedUsedValue),
+          providerRequestId: result.providerRequestId ?? null,
+          costAmount: Number(cost.amount) || 0,
+          costCurrency: cost.currency || 'CNY',
+          costNote: cost.note ?? null,
+          progress: { phase: 'done', percent: 100 },
+          errorCode: null,
+          errorMessage: null,
+        });
+
+        // 更新节点当前产物、清除自身脏标记、标脏下游（不自动重跑）
+        const node = gen.nodeId ? getNode(db, gen.nodeId) : undefined;
+        if (node) {
+          const wantedKind = NODE_KIND_TO_TAKE_KIND[node.kind];
+          const preferred = createdTakes.find((t) => t.kind === wantedKind) ?? createdTakes[0];
+          if (preferred) {
+            updateNode(db, node.id, { currentTakeId: preferred.id, dirty: false, dirtyReason: null, dirtyAt: null });
+          }
+          markDirty(db, node.id, `上游「${node.title || node.kind}」已重新生成，下游需要确认或重新生成`, { includeSelf: false });
+        }
+
+        // 镜头尚未选择该角色产物时自动选用；已选择则尊重用户选择
+        if (gen.shotId) {
+          for (const t of createdTakes) {
+            const role = TAKE_KIND_TO_SHOT_ROLE[t.kind];
+            if (role && !getShotTake(db, gen.shotId, role)) {
+              setShotTake(db, gen.shotId, role, t.id);
+            }
           }
         }
+        db.exec('COMMIT');
+      } catch (txErr) {
+        db.exec('ROLLBACK');
+        throw txErr;
       }
     } catch (err) {
       const canceled = controller.signal.aborted || (isProviderError(err) && err.code === 'CANCELLED');

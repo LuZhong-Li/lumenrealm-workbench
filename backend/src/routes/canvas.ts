@@ -2,14 +2,15 @@ import { isDeepStrictEqual } from 'node:util';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../context.ts';
-import { deleteEdge, deleteNode, findEdge, getAsset, getGeneration, getNode, getTake, insertEdge, insertNode, listEdges, listGenerations, listNodes, listTakesByGeneration, listTakesByNode, updateNode } from '../db/repositories/canvas.ts';
+import { deleteEdge, deleteNode, findEdge, getAsset, getEdge, getGeneration, getNode, getTake, insertEdge, insertNode, listEdges, listGenerations, listNodes, listTakesByGeneration, listTakesByNode, updateNode } from '../db/repositories/canvas.ts';
 import { generationCostSummary } from '../db/repositories/canvas.ts';
+import { camelRows } from '../db/helpers.ts';
 import { getProject } from '../db/repositories/projects.ts';
 import { getCharacter, getShot, updateCharacter } from '../db/repositories/shots.ts';
 import { badRequest, notFound } from '../errors.ts';
-import { markDirty } from '../services/graph.ts';
-import type { CanvasNodeKind } from '../db/models.ts';
-import { parseBody, parseIdParam } from './util.ts';
+import { downstreamIds, markDirty } from '../services/graph.ts';
+import type { CanvasNodeKind, Take } from '../db/models.ts';
+import { parseBody, parseIdParam, parseOptionalInt } from './util.ts';
 
 const NODE_KINDS = ['character', 'prompt', 'image', 'video', 'tts'] as const;
 const NODE_TITLES: Record<CanvasNodeKind, string> = { character: '角色', prompt: '提示词', image: '生图', video: '生视频', tts: '配音' };
@@ -75,19 +76,37 @@ function reachable(edges: Array<{ sourceNodeId: string; targetNodeId: string }>,
 export function registerCanvasRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db } = ctx;
 
+  const isGeneratable = (kind: CanvasNodeKind) => kind === 'image' || kind === 'video' || kind === 'tts';
+  const NODE_TAKE_KIND: Partial<Record<CanvasNodeKind, Take['kind']>> = { image: 'image', video: 'video', tts: 'audio' };
+  const shotInProject = (shotId: string, projectId: string): boolean =>
+    Boolean(db.prepare('SELECT 1 FROM shots s JOIN episodes e ON e.id = s.episode_id WHERE s.id = ? AND e.project_id = ?').get(shotId, projectId));
+
   app.get('/api/projects/:id/canvas', async (req) => {
     const projectId = parseIdParam((req.params as any).id);
     if (!getProject(db, projectId)) throw notFound('项目');
     const nodes = listNodes(db, projectId).map((n) => ({ ...n, takes: listTakesByNode(db, n.id) }));
     const edges = listEdges(db, projectId);
+    // 镜头当前选用的 Take 可能来自已删除的节点：单独返回，保证前端与后端（合成时）看到同一份产物
+    const looseTakes = camelRows<Take>(
+      db
+        .prepare(
+          `SELECT DISTINCT t.* FROM takes t
+           JOIN shot_takes st ON st.take_id = t.id
+           JOIN shots s ON s.id = st.shot_id
+           JOIN episodes e ON e.id = s.episode_id
+           WHERE e.project_id = ?`,
+        )
+        .all(projectId),
+    );
     const assetIds = new Set<string>();
     for (const n of nodes) for (const t of n.takes) if (t.assetId) assetIds.add(t.assetId);
+    for (const t of looseTakes) if (t.assetId) assetIds.add(t.assetId);
     const assets: Record<string, unknown> = {};
     for (const id of assetIds) {
       const a = getAsset(db, id);
       if (a) assets[id] = { id: a.id, kind: a.kind, mimeType: a.mimeType, width: a.width, height: a.height, durationMs: a.durationMs };
     }
-    return { nodes, edges, assets };
+    return { nodes, edges, assets, looseTakes };
   });
 
   app.post('/api/projects/:id/canvas/nodes', async (req, reply) => {
@@ -95,9 +114,13 @@ export function registerCanvasRoutes(app: FastifyInstance, ctx: AppContext): voi
     if (!getProject(db, projectId)) throw notFound('项目');
     const body = parseBody(createNodeSchema, req.body);
     if (body.kind === 'character') {
-      if (!body.refId || !getCharacter(db, body.refId)) throw badRequest('character 节点必须引用已存在的角色卡（refId）');
+      const chr = body.refId ? getCharacter(db, body.refId) : undefined;
+      if (!chr) throw badRequest('character 节点必须引用已存在的角色卡（refId）');
+      if (chr.projectId !== projectId) throw badRequest('引用的角色卡不属于该项目');
+    } else if (body.refId) {
+      throw badRequest('只有 character 节点可以引用角色卡（refId）');
     }
-    if (body.shotId && !getShot(db, body.shotId)) throw badRequest('绑定的镜头不存在');
+    if (body.shotId && !shotInProject(body.shotId, projectId)) throw badRequest('绑定的镜头不存在或不属于该项目');
     const node = insertNode(db, {
       projectId,
       kind: body.kind,
@@ -117,41 +140,65 @@ export function registerCanvasRoutes(app: FastifyInstance, ctx: AppContext): voi
     const node = getNode(db, id);
     if (!node) throw notFound('画布节点');
     const body = parseBody(patchNodeSchema, req.body);
+    // 「节点即任务」：生成类节点自身配置变化要标脏自身；prompt / character 节点不可生成，只标脏下游
+    const selfDirty = isGeneratable(node.kind);
 
+    // ---- 先完成全部校验，再写入（避免校验失败时留下半更新的节点） ----
+    if (body.refId !== undefined && body.refId !== node.refId) {
+      if (body.refId) {
+        if (node.kind !== 'character') throw badRequest('只有 character 节点可以引用角色卡（refId）');
+        const chr = getCharacter(db, body.refId);
+        if (!chr) throw badRequest('引用的角色卡不存在');
+        if (chr.projectId !== node.projectId) throw badRequest('引用的角色卡不属于该项目');
+      }
+    }
+    if (body.shotId !== undefined && body.shotId !== node.shotId) {
+      if (body.shotId && !shotInProject(body.shotId, node.projectId)) throw badRequest('绑定的镜头不存在或不属于该项目');
+    }
+    if (body.currentTakeId !== undefined && body.currentTakeId !== node.currentTakeId && body.currentTakeId !== null) {
+      const take = getTake(db, body.currentTakeId);
+      if (!take) throw badRequest('所选 Take 不存在');
+      if (take.nodeId !== id) throw badRequest('只能选用本节点生成的 Take');
+      const expected = NODE_TAKE_KIND[node.kind];
+      if (expected && take.kind !== expected) throw badRequest(`节点当前产物类型不匹配：需要 ${expected}，实际是 ${take.kind}`);
+    }
+
+    // ---- 写入 ----
     if (body.data !== undefined) {
       // data 采用合并语义：只更新传入的键
       const merged = { ...node.data, ...body.data };
       if (!isDeepStrictEqual(merged, node.data)) {
         const changed = Object.keys(body.data).filter((k) => !isDeepStrictEqual((node.data as any)[k], (body.data as any)[k]));
         updateNode(db, id, { data: merged });
-        markDirty(db, id, `节点「${node.title || node.kind}」配置已修改（${changed.join('、') || '参数'}）`, { includeSelf: true });
+        markDirty(db, id, `节点「${node.title || node.kind}」配置已修改（${changed.join('、') || '参数'}）`, { includeSelf: selfDirty });
       }
     }
 
     if (body.refId !== undefined && body.refId !== node.refId) {
-      if (body.refId && !getCharacter(db, body.refId)) throw badRequest('引用的角色卡不存在');
       updateNode(db, id, { refId: body.refId });
-      markDirty(db, id, `节点「${node.title || node.kind}」引用的角色卡已更换`, { includeSelf: true });
+      markDirty(db, id, `节点「${node.title || node.kind}」引用的角色卡已更换`, { includeSelf: false });
     }
 
     if (body.shotId !== undefined && body.shotId !== node.shotId) {
-      if (body.shotId && !getShot(db, body.shotId)) throw badRequest('绑定的镜头不存在');
       updateNode(db, id, { shotId: body.shotId });
+      // 绑定镜头会改变 prompt / 台词 / 音色的回落来源
+      markDirty(db, id, `节点「${node.title || node.kind}」的绑定镜头已变更`, { includeSelf: selfDirty });
     }
 
     if (body.currentTakeId !== undefined && body.currentTakeId !== node.currentTakeId) {
-      if (body.currentTakeId !== null) {
-        const take = getTake(db, body.currentTakeId);
-        if (!take) throw badRequest('所选 Take 不存在');
-        if (take.nodeId !== id) throw badRequest('只能选用本节点生成的 Take');
-      }
       updateNode(db, id, { currentTakeId: body.currentTakeId });
       markDirty(db, id, `节点「${node.title || node.kind}」切换了产物版本`, { includeSelf: false });
     }
 
     if (body.title !== undefined && body.title !== node.title) {
       updateNode(db, id, { title: body.title });
-      if (node.kind === 'character' && node.refId) updateCharacter(db, node.refId, { name: body.title });
+      if (node.kind === 'character' && node.refId) {
+        const chr = updateCharacter(db, node.refId, { name: body.title });
+        // 外观提示词为空时，角色名会参与拼装提示词，改名需要标脏下游
+        if (chr && !chr.appearancePrompt.trim()) {
+          markDirty(db, id, `角色卡「${chr.name}」已改名`, { includeSelf: false });
+        }
+      }
     }
 
     if (body.x !== undefined || body.y !== undefined) {
@@ -163,7 +210,17 @@ export function registerCanvasRoutes(app: FastifyInstance, ctx: AppContext): voi
 
   app.delete('/api/canvas/nodes/:id', async (req) => {
     const id = parseIdParam((req.params as any).id);
-    if (!deleteNode(db, id)) throw notFound('画布节点');
+    const node = getNode(db, id);
+    if (!node) throw notFound('画布节点');
+    // 先记下全部下游：删除后边被级联删除，下游输入已变，需要标脏
+    const downstream = downstreamIds(db, id);
+    deleteNode(db, id);
+    const reason = `上游节点「${node.title || NODE_TITLES[node.kind]}」已删除，请确认输入或重新生成`;
+    const now = new Date().toISOString();
+    for (const nid of downstream) {
+      const target = getNode(db, nid);
+      if (target && isGeneratable(target.kind)) updateNode(db, nid, { dirty: true, dirtyReason: reason, dirtyAt: now });
+    }
     return { ok: true };
   });
 
@@ -184,13 +241,21 @@ export function registerCanvasRoutes(app: FastifyInstance, ctx: AppContext): voi
       throw badRequest('这条连线会形成环路，已拒绝');
     }
     const edge = insertEdge(db, { projectId, sourceNodeId: body.sourceNodeId, sourceHandle, targetNodeId: body.targetNodeId, targetHandle });
+    // 新增上游输入会改变下游的提示词 / 参考素材：标脏下游及其所有下游（不自动重跑）
+    markDirty(db, body.targetNodeId, `节点「${target.title || target.kind}」新增了上游输入`, { includeSelf: isGeneratable(target.kind) });
     reply.code(201);
     return edge;
   });
 
   app.delete('/api/canvas/edges/:id', async (req) => {
     const id = parseIdParam((req.params as any).id);
-    if (!deleteEdge(db, id)) throw notFound('连线');
+    const edge = getEdge(db, id);
+    if (!edge) throw notFound('连线');
+    deleteEdge(db, id);
+    const target = getNode(db, edge.targetNodeId);
+    if (target) {
+      markDirty(db, target.id, `节点「${target.title || target.kind}」移除了上游输入`, { includeSelf: isGeneratable(target.kind) });
+    }
     return { ok: true };
   });
 
@@ -211,8 +276,8 @@ export function registerCanvasRoutes(app: FastifyInstance, ctx: AppContext): voi
       status: q.status,
       kind: q.kind,
       nodeId: q.nodeId,
-      limit: q.limit ? Number(q.limit) : undefined,
-      offset: q.offset ? Number(q.offset) : undefined,
+      limit: parseOptionalInt(q.limit, 'limit', { min: 1, max: 500 }),
+      offset: parseOptionalInt(q.offset, 'offset', { min: 0 }),
     });
     return { items };
   });
@@ -228,6 +293,7 @@ export function registerCanvasRoutes(app: FastifyInstance, ctx: AppContext): voi
 
   app.post('/api/generations/:id/cancel', async (req) => {
     const id = parseIdParam((req.params as any).id);
+    if (!getGeneration(db, id)) throw notFound('生成记录');
     const ok = ctx.queue.cancelGeneration(id);
     if (!ok) throw badRequest('该任务不在排队或执行中，无法取消');
     return { ok: true, generation: getGeneration(db, id) };

@@ -8,10 +8,12 @@ import type { GenerationKind, GenerationProvider, ModelInfo } from '../../../pro
 import { SecretStore } from '../services/secrets.ts';
 import { parseBody, parseIdParam } from './util.ts';
 
-const providerModelsSchema = z.record(
-  z.enum(['image', 'video', 'tts']),
-  z.array(z.object({ id: z.string().min(1).max(200), label: z.string().max(200).optional(), kind: z.enum(['image', 'video', 'tts']).optional() })),
-);
+const providerModelsSchema = z
+  .record(
+    z.string(),
+    z.array(z.object({ id: z.string().min(1).max(200), label: z.string().max(200).optional(), kind: z.enum(['image', 'video', 'tts']).optional() })),
+  )
+  .refine((obj) => Object.keys(obj).every((k) => k === 'image' || k === 'video' || k === 'tts'), { message: 'models 的键只能是 image / video / tts' });
 
 const providerPatchSchema = z.object({
   enabled: z.boolean().optional(),
@@ -135,7 +137,11 @@ export function registerSettingsRoutes(app: FastifyInstance, ctx: AppContext): v
           current[kind] = undefined;
         } else {
           const provider = registry.resolve(next.providerId, kind);
-          const modelId = next.modelId || provider.listModels(kind)[0]?.id;
+          const available = effectiveModels(provider, getProviderConfig(db, next.providerId)?.models ?? {}).filter((m) => m.kind === kind);
+          if (next.modelId && !available.some((m) => m.id === next.modelId)) {
+            throw badRequest(`模型 ${next.modelId} 不属于 Provider「${provider.info.displayName}」的 ${kind} 模型列表`);
+          }
+          const modelId = next.modelId || available[0]?.id;
           if (!modelId) throw badRequest(`Provider「${provider.info.displayName}」没有可用于 ${kind} 的模型`);
           current[kind] = { providerId: next.providerId, modelId };
         }

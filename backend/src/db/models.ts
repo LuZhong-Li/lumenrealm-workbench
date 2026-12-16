@@ -92,7 +92,7 @@ export interface CanvasNode {
   refId: string | null;
   shotId: string | null;
   currentTakeId: string | null;
-  dirty: number;
+  dirty: boolean;
   dirtyReason: string | null;
   dirtyAt: string | null;
   createdAt: string;

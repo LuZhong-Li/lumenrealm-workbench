@@ -62,7 +62,15 @@ function srtTimestamp(ms: number): string {
 }
 
 export function writeSrt(filePath: string, segment: { text: string; durationMs: number }): void {
-  const text = segment.text.trim();
+  // 清理字幕文本：去掉空行（避免把 cue 截断）；libass 会把 {...} 当作 ASS 覆写标签，替换为全角花括号
+  const text = segment.text
+    .replace(/\r/g, '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join('\n')
+    .replace(/\{/g, '｛')
+    .replace(/\}/g, '｝');
   const srt = `1\n${srtTimestamp(0)} --> ${srtTimestamp(segment.durationMs)}\n${text}\n`;
   fs.writeFileSync(filePath, srt, 'utf8');
 }
@@ -144,7 +152,7 @@ export async function renderMp4(plan: RenderPlan, options: RenderOptions): Promi
       '-movflags', '+faststart',
       `clip_${clip.index}.mp4`,
     );
-    await runProcess(ffmpegPath, args, { cwd: workDir, onLog: options.signal ? undefined : log, signal: options.signal });
+    await runProcess(ffmpegPath, args, { cwd: workDir, onLog: log, signal: options.signal });
     clipFileNames.push(`clip_${clip.index}.mp4`);
   }
 
@@ -153,7 +161,7 @@ export async function renderMp4(plan: RenderPlan, options: RenderOptions): Promi
   await runProcess(
     ffmpegPath,
     ['-hide_banner', '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', 'concat.txt', '-c', 'copy', '-movflags', '+faststart', options.outputPath],
-    { cwd: workDir, onLog: options.signal ? undefined : log, signal: options.signal },
+    { cwd: workDir, onLog: log, signal: options.signal },
   );
 
   const durationMs = plan.clips.reduce((sum, c) => sum + c.durationMs, 0);

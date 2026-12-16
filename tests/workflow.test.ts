@@ -170,7 +170,7 @@ test('一期验收主流程：角色卡 → 分镜 → 生图 → 生视频 → 
   let canvas = (await api(app, 'GET', `/api/projects/${project.id}/canvas`)).body;
   let node = canvas.nodes.find((n: any) => n.id === imageNode.id);
   assert.equal(node.currentTakeId, imageTake.id);
-  assert.equal(node.dirty, 0);
+  assert.equal(node.dirty, false);
   assert.equal(node.takes.length, 1);
   r = await api(app, 'GET', `/api/shots/${shot.id}`);
   assert.equal(r.body.takes.image, imageTake.id, '镜头未选择过图片时自动选用首个 Take');
@@ -180,11 +180,11 @@ test('一期验收主流程：角色卡 → 分镜 → 生图 → 生视频 → 
   assert.equal(r.status, 200);
   canvas = (await api(app, 'GET', `/api/projects/${project.id}/canvas`)).body;
   node = canvas.nodes.find((n: any) => n.id === imageNode.id);
-  assert.equal(node.dirty, 1);
+  assert.equal(node.dirty, true);
   assert.equal(node.data.seed, 123, 'data 合并更新不应丢失未提交的键');
-  assert.equal(canvas.nodes.find((n: any) => n.id === videoNode.id).dirty, 1, '下游应被标脏');
-  assert.equal(canvas.nodes.find((n: any) => n.id === promptNode.id).dirty, 0, '上游保持干净');
-  assert.equal(canvas.nodes.find((n: any) => n.id === charNode.id).dirty, 0);
+  assert.equal(canvas.nodes.find((n: any) => n.id === videoNode.id).dirty, true, '下游应被标脏');
+  assert.equal(canvas.nodes.find((n: any) => n.id === promptNode.id).dirty, false, '上游保持干净');
+  assert.equal(canvas.nodes.find((n: any) => n.id === charNode.id).dirty, false);
   let gens = (await api(app, 'GET', `/api/generations?projectId=${project.id}`)).body.items;
   assert.equal(gens.length, 1, '标脏后不得自动重跑');
 
@@ -192,7 +192,7 @@ test('一期验收主流程：角色卡 → 分镜 → 生图 → 生视频 → 
   await api(app, 'PATCH', `/api/canvas/nodes/${videoNode.id}`, { x: 400, y: 260, title: '生视频（主）' });
   canvas = (await api(app, 'GET', `/api/projects/${project.id}/canvas`)).body;
   assert.equal(canvas.nodes.find((n: any) => n.id === videoNode.id).positionX, 400);
-  assert.equal(canvas.nodes.find((n: any) => n.id === videoNode.id).dirty, 1);
+  assert.equal(canvas.nodes.find((n: any) => n.id === videoNode.id).dirty, true);
   const promptDirtyReason = canvas.nodes.find((n: any) => n.id === videoNode.id).dirtyReason;
   assert.ok(promptDirtyReason.includes('生图') || promptDirtyReason.includes('切换'), '拖动不应覆盖原有脏原因');
 
@@ -205,17 +205,17 @@ test('一期验收主流程：角色卡 → 分镜 → 生图 → 生视频 → 
   assert.equal(imageTake2.version, 2);
   canvas = (await api(app, 'GET', `/api/projects/${project.id}/canvas`)).body;
   node = canvas.nodes.find((n: any) => n.id === imageNode.id);
-  assert.equal(node.dirty, 0);
+  assert.equal(node.dirty, false);
   assert.equal(node.currentTakeId, imageTake2.id);
   assert.equal(node.takes.length, 2);
-  assert.equal(canvas.nodes.find((n: any) => n.id === videoNode.id).dirty, 1);
+  assert.equal(canvas.nodes.find((n: any) => n.id === videoNode.id).dirty, true);
 
   // 手动切换版本：节点本身不脏、下游脏
   await api(app, 'PATCH', `/api/canvas/nodes/${videoNode.id}`, { dirty: undefined }); // no-op：未在 schema 中，忽略
   await api(app, 'PATCH', `/api/canvas/nodes/${imageNode.id}`, { currentTakeId: imageTake.id });
   canvas = (await api(app, 'GET', `/api/projects/${project.id}/canvas`)).body;
   assert.equal(canvas.nodes.find((n: any) => n.id === imageNode.id).currentTakeId, imageTake.id);
-  assert.equal(canvas.nodes.find((n: any) => n.id === imageNode.id).dirty, 0);
+  assert.equal(canvas.nodes.find((n: any) => n.id === imageNode.id).dirty, false);
   // 切回第 2 个版本供后续视频首帧使用
   await api(app, 'PATCH', `/api/canvas/nodes/${imageNode.id}`, { currentTakeId: imageTake2.id });
 

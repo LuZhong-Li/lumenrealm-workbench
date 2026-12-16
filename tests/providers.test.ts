@@ -264,3 +264,73 @@ test('Registry：内置 Provider 注册齐全，类型不匹配时拒绝', () =>
   assert.throws(() => registry.resolve('nope', 'image'), (e: unknown) => e instanceof ProviderError && e.code === 'UNSUPPORTED');
   assert.throws(() => registry.register(new MockProvider()), /already registered/);
 });
+
+// ---------------- 回归：响应体读取阶段的超时 / 取消 ----------------
+
+test('rawFetch：读取响应体阶段可取消、可超时（不只在响应头阶段生效）', async () => {
+  const { rawFetch } = await import('../providers/src/http.ts');
+  const stalled = (signal?: AbortSignal | null) =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new Uint8Array([1]));
+          signal?.addEventListener('abort', () => controller.error(new DOMException('Aborted', 'AbortError')));
+        },
+      }),
+      { status: 200 },
+    );
+
+  const ac = new AbortController();
+  const fetchCancel = (async (_url: any, init?: RequestInit) => stalled(init?.signal)) as typeof fetch;
+  setTimeout(() => ac.abort(), 20);
+  await assert.rejects(
+    () => rawFetch({ signal: ac.signal, fetch: fetchCancel }, 'http://stalled.example/x'),
+    (e: unknown) => e instanceof ProviderError && e.code === 'CANCELLED',
+  );
+
+  const fetchTimeout = (async (_url: any, init?: RequestInit) => stalled(init?.signal)) as typeof fetch;
+  await assert.rejects(
+    () => rawFetch({ fetch: fetchTimeout }, 'http://stalled.example/x', undefined, 30),
+    (e: unknown) => e instanceof ProviderError && e.code === 'TIMEOUT' && e.retryable === true,
+  );
+});
+
+test('ElevenLabs：wav 格式为裸 PCM 补上标准 WAV 头，且不把请求 seed 冒充实际 seed', async () => {
+  const provider = new ElevenLabsProvider();
+  const pcm = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+  const { fn, calls } = fakeFetch(() => new Response(pcm, { status: 200 }));
+  const result = await provider.generate({ kind: 'tts', model: 'm', text: 'hi', voice: 'v', format: 'wav', seed: 5 }, { apiKey: 'k', fetch: fn });
+  assert.match(calls[0].url, /output_format=pcm_44100/);
+  const buf = Buffer.from(result.outputs[0].data!);
+  assert.equal(buf.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(buf.toString('ascii', 8, 12), 'WAVE');
+  assert.equal(buf.readUInt16LE(22), 1, 'mono');
+  assert.equal(buf.readUInt32LE(24), 44100);
+  assert.equal(buf.readUInt16LE(34), 16);
+  assert.equal(buf.readUInt32LE(40), pcm.byteLength);
+  assert.deepEqual([...buf.subarray(44)], [...pcm]);
+  assert.equal(result.outputs[0].mimeType, 'audio/wav');
+  assert.equal(result.outputs[0].ext, 'wav');
+  assert.equal(result.seedUsed, undefined);
+  assert.equal(result.outputs[0].seedUsed, undefined);
+});
+
+test('Seedream：按文件头识别 PNG 产物；不支持参考图的模型直接拒绝', async () => {
+  const provider = new SeedreamProvider();
+  const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0];
+  const { fn } = fakeFetch((url) =>
+    url.endsWith('/images/generations') ? jsonResponse({ data: [{ url: 'https://cdn.example/img', size: '1024x1024' }] }) : new Response(new Uint8Array(png), { status: 200 }),
+  );
+  const result = await provider.generate({ kind: 'image', model: 'doubao-seedream-4-0-250828', prompt: 'x' }, { apiKey: 'k', fetch: fn });
+  assert.equal(result.outputs[0].mimeType, 'image/png');
+  assert.equal(result.outputs[0].ext, 'png');
+
+  await assert.rejects(
+    () =>
+      provider.generate(
+        { kind: 'image', model: 'doubao-seedream-3-0-t2i-250415', prompt: 'x', referenceImages: [{ type: 'base64', data: 'AAAA', mimeType: 'image/png' }] },
+        { apiKey: 'k', fetch: fn },
+      ),
+    (e: unknown) => e instanceof ProviderError && e.code === 'INVALID_REQUEST' && /参考图/.test(e.message),
+  );
+});

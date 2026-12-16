@@ -26,7 +26,11 @@ export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-/** 带超时与取消的 fetch，网络错误统一映射为 ProviderError */
+/**
+ * 带超时与取消的 fetch，网络错误统一映射为 ProviderError。
+ * 响应体在超时计时器与取消监听仍然生效期间读完并缓存在内存里：
+ * 否则拿到响应头后就清除监听，读取 body 卡住时既不会超时也无法取消，会永久挂住串行队列。
+ */
 export async function rawFetch(
   ctx: ProviderContext,
   url: string,
@@ -36,16 +40,22 @@ export async function rawFetch(
   const fetchImpl = resolveFetch(ctx);
   throwIfAborted(ctx.signal);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(new Error('timeout')), timeoutMs);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort(new Error('timeout'));
+  }, timeoutMs);
   const onAbort = () => controller.abort(new Error('aborted'));
   ctx.signal?.addEventListener('abort', onAbort, { once: true });
   try {
-    return await fetchImpl(url, { ...init, signal: controller.signal });
+    const res = await fetchImpl(url, { ...init, signal: controller.signal });
+    const body = await res.arrayBuffer();
+    return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
   } catch (err) {
     if (ctx.signal?.aborted) {
       throw new ProviderError('CANCELLED', '任务已取消', { cause: err });
     }
-    if (controller.signal.aborted) {
+    if (timedOut || controller.signal.aborted) {
       throw new ProviderError('TIMEOUT', `请求超时（${timeoutMs}ms）`, { retryable: true, cause: err });
     }
     throw new ProviderError('UPSTREAM', `网络请求失败：${(err as Error).message}`, { retryable: true, cause: err });
