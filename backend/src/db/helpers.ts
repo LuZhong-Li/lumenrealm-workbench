@@ -56,11 +56,17 @@ export function toSqlValue(value: unknown): SqlValue {
   return JSON.stringify(value);
 }
 
-/** 按列名更新一行（列名由调用方内部提供，不接受用户输入） */
-export function updateColumns(db: import('node:sqlite').DatabaseSync, table: string, id: string, columns: Record<string, unknown>): number {
+/** 按列名更新一行（表名/列名/idColumn 由调用方内部提供，不接受用户输入） */
+export function updateColumns(
+  db: import('node:sqlite').DatabaseSync,
+  table: string,
+  id: string,
+  columns: Record<string, unknown>,
+  idColumn = 'id',
+): number {
   const keys = Object.keys(columns);
   if (keys.length === 0) return 0;
-  const sql = `UPDATE ${table} SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`;
+  const sql = `UPDATE ${table} SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE ${idColumn} = ?`;
   const result = db.prepare(sql).run(...keys.map((k) => toSqlValue(columns[k])), id);
   return Number(result.changes);
 }

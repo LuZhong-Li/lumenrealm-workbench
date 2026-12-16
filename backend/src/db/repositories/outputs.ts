@@ -193,7 +193,8 @@ export function upsertProviderConfig(
   if (!existing) {
     db.prepare('INSERT INTO provider_configs (provider_id, enabled, base_url, models_json, extra_json, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(
       providerId,
-      patch.enabled === undefined ? 0 : patch.enabled ? 1 : 0,
+      // 与「无配置行 = 启用」保持一致：只改 Base URL / 模型列表时不应隐式停用 Provider
+      patch.enabled === undefined ? 1 : patch.enabled ? 1 : 0,
       patch.baseUrl ?? null,
       toJson(patch.models ?? {}, {}),
       toJson(patch.extra ?? {}, {}),
@@ -206,7 +207,7 @@ export function upsertProviderConfig(
     if (patch.models !== undefined) cols.models_json = toJson(patch.models);
     if (patch.extra !== undefined) cols.extra_json = toJson(patch.extra);
     cols.updated_at = now;
-    updateColumns(db, 'provider_configs', providerId, cols);
+    updateColumns(db, 'provider_configs', providerId, cols, 'provider_id');
   }
   return getProviderConfig(db, providerId)!;
 }
