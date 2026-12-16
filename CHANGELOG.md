@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- **开源选型与合规文档**：新增 `docs/opensource-choices.md`，记录各层候选项目的许可证核实结果（xyflow MIT 已采用；tldraw / Remotion 自定义许可不引入；Diffusion Studio Core MPL-2.0 不引入；pyJianYingDraft Apache-2.0、social-auto-upload MIT 仅参考未复制代码），并说明参考与复制的边界；新增 `docs/jianying-draft-format.md`，记录剪映草稿字段对齐依据与未覆盖范围。
+- **剪映草稿字段对齐**：`draft_content.json` 与 `draft_meta_info.json` 按公开草稿模板补齐字段——顶层模板字段（`config` / `keyframes` / `platform` / `version` 等）、`materials` 全量分组（含 `common_mask`）、视频/图片/音频/文本素材字段、`speed` 素材与片段 `extra_material_refs` 引用、轨道字段（`attribute` / `flag` / `is_default_name`）、片段字段（`clip` / `uniform_scale` / `common_keyframes` 等）、`draft_meta_info.json` 全字段。
+- **测试**：新增剪映草稿模板对齐用例，共 35 项。
+
+### Changed
+
+- 剪映草稿不再写自定义字段（`draft_id` / `draft_name` / `extra_info.lumenrealm_generated`），改用模板字段（`id` / `name` / `version` 等）；不再输出空轨道；文本片段 `source_timerange` 为 `null`、素材 `type` 为 `text`。
+
 ### Fixed
 
 - **Provider 配置**：修复 `PATCH /api/providers/:id` 对已有配置再次保存报 500（`provider_configs` 主键为 `provider_id`）；只更新 Base URL / 模型列表的新配置不再隐式把 Provider 停用；默认模型校验必须属于该 Provider 的模型列表。

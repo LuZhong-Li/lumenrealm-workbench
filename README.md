@@ -47,7 +47,7 @@ pnpm dev          # 后端 http://127.0.0.1:8787 ，前端 http://localhost:5173
 ├─ adapters/           渲染与输出适配：ffmpeg 合成、剪映草稿、发布接口（二期预留）
 ├─ tests/              单元测试 + 端到端验收（node:test + tsx）
 ├─ scripts/            开发启动、Windows 启动快捷方式脚本与图标生成
-├─ docs/architecture.md 架构设计：页面清单、表结构、Provider 接口、目录结构
+├─ docs/                架构设计（architecture.md）、开源选型核实（opensource-choices.md）、剪映草稿字段说明（jianying-draft-format.md）
 └─ data/               运行期数据（已 gitignore）：SQLite、素材、导出、密钥
 ```
 
@@ -107,7 +107,7 @@ data/
 
 ```powershell
 pnpm typecheck     # tsc --noEmit（后端 + providers + adapters + 前端）
-pnpm test          # 全部 34 项：schema / graph / providers / compose / adapters / review-fixes / workflow(端到端验收)
+pnpm test          # 全部 35 项：schema / graph / providers / compose / adapters / review-fixes / workflow(端到端验收)
 pnpm test:unit     # 单元测试（不依赖 ffmpeg）
 pnpm test:e2e      # 端到端：Mock 走完验收流程 + 真实 ffmpeg 导出 MP4 与剪映草稿
 ```
@@ -116,14 +116,14 @@ pnpm test:e2e      # 端到端：Mock 走完验收流程 + 真实 ffmpeg 导出 
 - `tests/graph.test.ts`：下游计算、标脏传播、不自动重跑、上游输入解析（文本/角色外观/参考图/首帧）
 - `tests/providers.test.ts`：Mock 产物有效性；Seedream / Seedance / ElevenLabs 以假 fetch 验证请求结构、错误映射、费用与 seed；响应体阶段的超时/取消、wav 头、图片格式嗅探
 - `tests/compose.test.ts`：时间线解析（视频优先/图片回落、显式 Take、字幕回落、失效/错类型显式 Take 警告、缺失跳过、空时间线报错）
-- `tests/adapters.test.ts`：字幕 SRT 清理、剪映草稿生成与取消
+- `tests/adapters.test.ts`：字幕 SRT 清理、剪映草稿生成与取消、草稿字段对齐（顶层模板 / materials 全量分组 / 素材 / 轨道 / 片段引用 / draft_meta_info）
 - `tests/review-fixes.test.ts`：独立审查回归（Provider 配置二次保存/默认启用/默认模型归属、素材删除保护与上传/文件响应安全、各路径标脏传播、参数边界、引用归属与 404/400 语义）
 - `tests/workflow.test.ts`：一期验收主流程（角色卡 → 分镜 → 生图 → 生视频 → 配音 → 合成 → MP4/剪映草稿导出 → 失败重试 → 取消/中断恢复）
 
 ## 一期范围与已知限制
 
 - 真实厂商 API 按官方请求结构实现并仅以契约测试（假 fetch）验证，未做真实联网调用验证。
-- 剪映草稿为最小可用结构（`draft_content.json` + 素材拷贝），不同剪映版本可能需微调；不可用时可直接使用 MP4 成片。
+- 剪映草稿字段结构参照 pyJianYingDraft 公开草稿模板对齐（见 [`docs/jianying-draft-format.md`](./docs/jianying-draft-format.md)），但未在真实剪映客户端内验证；不含特效/滤镜/动画/转场/关键帧/字体文件；不同剪映版本可能需微调，识别失败时可直接使用 MP4 成片。
 - Mock 生视频是 320×180 的 1.5s 测试片，仅用于离线演示；导出时会放大到项目分辨率。
 - 片段转场字段 `transition` 已保留，一期仅实现硬切（`cut`）。
 - 视频片段自带音轨不参与合成（音轨只来自配音 Take；无配音则铺静音）。
@@ -144,5 +144,10 @@ pnpm test:e2e      # 端到端：Mock 走完验收流程 + 真实 ffmpeg 导出 
 
 ## 致谢
 
+- 开源选型与许可证核实记录见 [`docs/opensource-choices.md`](./docs/opensource-choices.md)：
+  - 画布采用 MIT 许可的 [React Flow / xyflow](https://github.com/xyflow/xyflow)（`@xyflow/react`）；
+  - 合成导出基于外部 FFmpeg，未引入 Remotion / tldraw / Diffusion Studio Core 等受限许可项目；
+  - 剪映草稿字段结构参考 [pyJianYingDraft](https://github.com/GuanYixuan/pyJianYingDraft)（Apache-2.0）的公开模板，未复制其代码；
+  - 发布适配思路参考 [social-auto-upload](https://github.com/dreammis/social-auto-upload)（MIT），未引入代码。
 - 感谢所有为本项目提交 Issue、建议与 PR 的贡献者。
-- 本项目使用的开源依赖（React、React Flow、Vite、Fastify、Zod、tsx 等）版权归各自作者所有，详见 `package.json` 与 [pnpm-lock.yaml](./pnpm-lock.yaml)。
+- 本项目使用的开源依赖（React、React Flow、Vite、Fastify、Zod、tsx 等）版权归各自作者所有，详见 `package.json` 与 [pnpm-lock.yaml](./pnpm-lock.yaml)，许可证以各包自身声明为准。
