@@ -4,6 +4,26 @@ import { getNode, updateNode } from '../db/repositories/canvas.ts';
 import { getCharacter } from '../db/repositories/shots.ts';
 import { nowIso } from '../ids.ts';
 
+export function markDirtyForShot(db: Db, shotId: string, reason: string): void {
+  const nodes = db.prepare('SELECT id, kind FROM canvas_nodes WHERE shot_id = ?').all(shotId) as Array<{ id: string; kind: CanvasNode['kind'] }>;
+  for (const n of nodes) {
+    const includeSelf = n.kind === 'image' || n.kind === 'video' || n.kind === 'tts';
+    markDirty(db, n.id, reason, { includeSelf });
+  }
+}
+
+export function markDirtyForEpisodeShots(db: Db, episodeId: string, reason: string): void {
+  const shots = db.prepare('SELECT id FROM shots WHERE episode_id = ?').all(episodeId) as Array<{ id: string }>;
+  for (const s of shots) markDirtyForShot(db, s.id, reason);
+}
+
+export function markDirtyForProjectGeneratableNodes(db: Db, projectId: string, reason: string): number {
+  const nodes = db.prepare("SELECT id FROM canvas_nodes WHERE project_id = ? AND kind IN ('image','video','tts')").all(projectId) as Array<{ id: string }>;
+  const now = nowIso();
+  for (const n of nodes) updateNode(db, n.id, { dirty: true, dirtyReason: reason, dirtyAt: now });
+  return nodes.length;
+}
+
 export interface ResolvedInputs {
   /** 上游文本来源（prompt 节点的文本 / 角色外观描述） */
   promptParts: Array<{ nodeId: string; kind: string; title: string; text: string }>;

@@ -14,6 +14,10 @@ import { registerOutputRoutes } from './routes/outputs.ts';
 import { registerProjectRoutes } from './routes/projects.ts';
 import { registerPublishRoutes } from './routes/publish.ts';
 import { registerSettingsRoutes } from './routes/settings.ts';
+import { registerScriptRoutes } from './routes/scripts.ts';
+import { registerAnalyticsRoutes } from './routes/analytics.ts';
+import { registerPromptTemplateRoutes } from './routes/prompt-templates.ts';
+import { syncBuiltinPromptTemplates } from './db/repositories/prompt-templates.ts';
 
 export interface BuiltApp {
   app: FastifyInstance;
@@ -59,6 +63,9 @@ export async function buildApp(config: AppConfig, options: CreateContextOptions 
   registerAssetRoutes(app, ctx);
   registerOutputRoutes(app, ctx);
   registerPublishRoutes(app, ctx);
+  registerScriptRoutes(app, ctx);
+  registerAnalyticsRoutes(app, ctx);
+  registerPromptTemplateRoutes(app, ctx);
   registerDemoRoutes(app, ctx);
   registerSettingsRoutes(app, ctx);
 

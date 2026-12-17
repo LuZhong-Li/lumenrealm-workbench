@@ -23,7 +23,7 @@ import {
   updateShot,
 } from '../db/repositories/shots.ts';
 import { badRequest, notFound } from '../errors.ts';
-import { downstreamIds, markDirty } from '../services/graph.ts';
+import { downstreamIds, markDirty, markDirtyForProjectGeneratableNodes } from '../services/graph.ts';
 import type { CanvasNodeKind, Composition } from '../db/models.ts';
 import { parseBody, parseIdParam } from './util.ts';
 
@@ -111,7 +111,7 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext): vo
 
   app.patch('/api/projects/:id', async (req) => {
     const id = parseIdParam((req.params as any).id);
-    const body = parseBody(projectPatchSchema, req.body);
+    const body = parseBody(projectPatchSchema.extend({ settings: z.record(z.string(), z.unknown()).optional() }), req.body);
     const existing = getProject(db, id);
     if (!existing) throw notFound('项目');
     const patch: Record<string, unknown> = { ...body };
@@ -131,7 +131,12 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext): vo
       patch.height = h;
     }
     if (body.archived !== undefined) patch.archivedAt = body.archived ? new Date().toISOString() : null;
-    return updateProject(db, id, patch as any);
+    const updated = updateProject(db, id, patch as any);
+    // 风格/设置变更：标记受影响镜头及画布生成节点为“待更新”，不自动重跑
+    if (body.settings !== undefined) {
+      markDirtyForProjectGeneratableNodes(db, id, '项目风格设置已更新，请检查受影响镜头/节点');
+    }
+    return updated;
   });
 
   app.delete('/api/projects/:id', async (req) => {

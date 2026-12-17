@@ -207,3 +207,52 @@ export interface ProviderConfig {
   extra: Record<string, unknown>;
   updatedAt: string;
 }
+
+export interface Script {
+  id: string;
+  projectId: string;
+  episodeId: string | null;
+  title: string;
+  currentVersion: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ScriptVersion {
+  id: string;
+  scriptId: string;
+  version: number;
+  content: string;
+  note: string;
+  createdAt: string;
+}
+
+export interface AnalyticsRecord {
+  id: string;
+  projectId: string;
+  episodeId: string | null;
+  publishRecordId: string | null;
+  platform: string;
+  accountAlias: string;
+  statDate: string;
+  plays: number;
+  likes: number;
+  comments: number;
+  shares: number;
+  favorites: number;
+  newFans: number;
+  note: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PromptTemplate {
+  id: string;
+  kind: string;
+  name: string;
+  body: string;
+  variables: Array<{ name: string; label: string; required: boolean; example?: string }>;
+  builtin: boolean;
+  createdAt: string;
+  updatedAt: string;
+}

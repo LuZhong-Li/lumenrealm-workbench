@@ -12,7 +12,11 @@ export type IdPrefix =
   | 'take'
   | 'cmp'
   | 'exp'
-  | 'pub';
+  | 'pub'
+  | 'scr'
+  | 'scv'
+  | 'ana'
+  | 'pt';
 
 export function newId(prefix: IdPrefix): string {
   return `${prefix}_${randomBytes(8).toString('hex')}`;
