@@ -1,5 +1,6 @@
 export * from './types.ts';
 export * from './errors.ts';
+export * from './prompts/index.ts';
 export { ProviderRegistry } from './registry.ts';
 export { MockProvider, createMockProvider } from './mock/mock.ts';
 export { SeedreamProvider } from './seedream/index.ts';

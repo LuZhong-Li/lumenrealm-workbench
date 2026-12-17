@@ -2,6 +2,7 @@ import { CanvasEditor } from '../workspace/CanvasEditor.tsx';
 import { Inspector } from '../workspace/Inspector.tsx';
 import { ProjectTree } from '../workspace/ProjectTree.tsx';
 import { PublishView } from '../workspace/PublishView.tsx';
+import { ScriptView } from '../workspace/ScriptView.tsx';
 import { TaskDock } from '../workspace/TaskDock.tsx';
 import { TimelineView } from '../workspace/TimelineView.tsx';
 import { useWorkspace, WorkspaceProvider } from '../workspace/WorkspaceContext.tsx';
@@ -44,6 +45,9 @@ function Workspace() {
           <button className={`ws-tab ${ws.tab === 'canvas' ? 'active' : ''}`} onClick={() => ws.setTab('canvas')}>
             画布
           </button>
+          <button className={`ws-tab ${ws.tab === 'script' ? 'active' : ''}`} onClick={() => ws.setTab('script')}>
+            剧本
+          </button>
           <button className={`ws-tab ${ws.tab === 'timeline' ? 'active' : ''}`} onClick={() => ws.setTab('timeline')}>
             时间线
           </button>
@@ -76,6 +80,8 @@ function Workspace() {
             </>
           ) : ws.tab === 'publish' ? (
             <PublishView />
+          ) : ws.tab === 'script' ? (
+            <ScriptView />
           ) : (
             <TimelineView />
           )}

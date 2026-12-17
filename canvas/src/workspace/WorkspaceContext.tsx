@@ -33,11 +33,11 @@ export interface WorkspaceValue {
   providerDefaults: ProviderDefaults;
   selectedNodeId: string | null;
   selectedShotId: string | null;
-  tab: 'canvas' | 'timeline' | 'publish';
+  tab: 'canvas' | 'timeline' | 'publish' | 'script';
   loading: boolean;
   busy: boolean;
   notice: { text: string; kind: 'info' | 'error' } | null;
-  setTab: (tab: 'canvas' | 'timeline' | 'publish') => void;
+  setTab: (tab: 'canvas' | 'timeline' | 'publish' | 'script') => void;
   /** 从时间线「发布此成片」带到发布页的导出任务 id（只消费一次） */
   pendingPublishExportId: string | null;
   setPendingPublishExportId: (id: string | null) => void;
@@ -101,12 +101,12 @@ export function WorkspaceProvider({ projectId, children }: { projectId: string; 
   const refreshSeq = useRef(0);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedShotId, setSelectedShotId] = useState<string | null>(null);
-  const [tab, setTab] = useState<'canvas' | 'timeline' | 'publish'>(() => {
+  const [tab, setTab] = useState<'canvas' | 'timeline' | 'publish' | 'script'>(() => {
     const t = new URLSearchParams(window.location.search).get('tab');
-    if (t === 'timeline' || t === 'publish') return t;
+    if (t === 'timeline' || t === 'publish' || t === 'script') return t;
     try {
       const next = sessionStorage.getItem('lumenrealm:nextTab');
-      if (next === 'timeline' || next === 'publish') {
+      if (next === 'timeline' || next === 'publish' || next === 'script') {
         sessionStorage.removeItem('lumenrealm:nextTab');
         return next;
       }

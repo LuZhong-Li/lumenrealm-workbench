@@ -69,6 +69,45 @@ function ShotItem({ shot, episodeId }: { shot: Shot; episodeId: string }) {
   );
 }
 
+/** 待更新节点速查：列出所有 dirty 的生成节点，方便批量重新生成 */
+function DirtyPanel() {
+  const ws = useWorkspace();
+  const dirtyNodes = (ws.canvas?.nodes ?? []).filter((n) => Boolean(n.dirty) && (n.kind === 'image' || n.kind === 'video' || n.kind === 'tts'));
+  const [expanded, setExpanded] = useState(false);
+  if (dirtyNodes.length === 0) return null;
+  return (
+    <div className="card" style={{ padding: 10, borderColor: '#9a7226' }}>
+      <div className="row between" style={{ cursor: 'pointer' }} onClick={() => setExpanded((v) => !v)}>
+        <span className="chip dirty">⚠ {dirtyNodes.length} 个节点待更新</span>
+        <span className="dim small">{expanded ? '收起 ▲' : '展开 ▼'}</span>
+      </div>
+      {expanded && (
+        <div className="col gap-4" style={{ marginTop: 8 }}>
+          {dirtyNodes.map((n) => {
+            const active = ws.activeByNode[n.id];
+            return (
+              <div key={n.id} className="upstream-item" style={{ alignItems: 'center' }}>
+                <span className="nowrap grow" title={n.title}>
+                  {n.title}
+                </span>
+                <button
+                  className="btn small"
+                  disabled={Boolean(active) || ws.busy}
+                  title={n.dirtyReason || '手动重新生成'}
+                  onClick={() => void ws.runNode(n.id)}
+                >
+                  {active ? '中…' : '↻'}
+                </button>
+              </div>
+            );
+          })}
+          <div className="dim small">修改上游后需要手动重新生成，不会自动重跑。</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ProjectTree() {
   const ws = useWorkspace();
   const [addingCharacter, setAddingCharacter] = useState(false);
@@ -101,6 +140,7 @@ export function ProjectTree() {
 
   return (
     <>
+      <DirtyPanel />
       <div>
         <div className="tree-section-title">
           <span>角色卡</span>

@@ -302,7 +302,29 @@ function NodeInspector({ node }: { node: CanvasNode }) {
         </button>
       </div>
       <div className="inspector-content">
-        {Boolean(node.dirty) && <div className="node-banner dirty">⚠ {node.dirtyReason || '上游已变更，需要重新生成'}（不会自动重跑）</div>}
+        {Boolean(node.dirty) && (
+          <div className="node-banner dirty" style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '8px 10px' }}>
+            <div style={{ fontWeight: 600 }}>⚠ 待更新 · {node.dirtyReason || '上游已变更，需要重新生成'}</div>
+            <div className="dim small">
+              标脏时间 {formatTime(node.dirtyAt)} · 不会自动重跑，需手动重新生成以更新产物。
+            </div>
+            {isGen && (
+              <div className="row">
+                <button className="btn small primary" disabled={ws.busy || Boolean(activeForNode)} onClick={() => void saveAndRun()}>
+                  {activeForNode ? '生成中…' : '↻ 立即重新生成'}
+                </button>
+                <button
+                  className="btn small"
+                  disabled={ws.busy || Boolean(activeForNode)}
+                  onClick={() => void ws.runNode(node.id)}
+                  title="不保存当前编辑，直接用已保存的参数重新生成"
+                >
+                  仅重跑（不保存）
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         <Field label="节点标题">
           <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -713,13 +735,30 @@ function ShotInspector({ shot }: { shot: Shot }) {
             <button className="btn small" onClick={() => ws.setTab('timeline')}>时间线 →</button>
           </div>
           <div className="upstream-list">
-            {boundNodes.map((n) => (
-              <div key={n.id} className="upstream-item" style={{ cursor: 'pointer' }} onClick={() => ws.selectNode(n.id)}>
-                <KindChip kind={n.kind} />
-                <span className="nowrap grow">{n.title}</span>
-                {Boolean(n.dirty) && <span className="chip dirty">待更新</span>}
-              </div>
-            ))}
+            {boundNodes.map((n) => {
+              const active = ws.activeByNode[n.id];
+              const isGen = n.kind === 'image' || n.kind === 'video' || n.kind === 'tts';
+              return (
+                <div key={n.id} className="upstream-item" style={{ cursor: 'pointer' }} onClick={() => ws.selectNode(n.id)}>
+                  <KindChip kind={n.kind} />
+                  <span className="nowrap grow">{n.title}</span>
+                  {Boolean(n.dirty) && <span className="chip dirty" title={n.dirtyReason || '待更新'}>待更新</span>}
+                  {isGen && (
+                    <button
+                      className="btn ghost small"
+                      disabled={Boolean(active) || ws.busy}
+                      title={active ? '生成中' : '手动重新生成（不自动重跑）'}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void ws.runNode(n.id);
+                      }}
+                    >
+                      {active ? '…' : '↻'}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
 

@@ -295,6 +295,194 @@ export interface ProjectDetail {
   compositions: Composition[];
 }
 
+// ==================== v0.3 二期扩展 ====================
+
+/** 剧本：一个项目/分集对应多份剧本，剧本有版本 */
+export interface Script {
+  id: string;
+  projectId: string;
+  episodeId: string | null;
+  title: string;
+  /** 当前最新版本号（从 1 开始） */
+  currentVersion: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** 剧本的某一版本内容（只追加，不覆盖） */
+export interface ScriptVersion {
+  id: string;
+  scriptId: string;
+  version: number;
+  /** 剧本正文 */
+  content: string;
+  /** 备注 / 变更说明 */
+  note: string;
+  createdAt: string;
+}
+
+/** 拆镜头结果条目（前端适配层使用；后端可持久化为 shots） */
+export interface ShotBreakdownItem {
+  /** 序号（从 1 开始） */
+  index: number;
+  title: string;
+  /** 这一段剧本原文 */
+  scriptText: string;
+  /** 画面提示词 */
+  prompt: string;
+  /** 台词 / 旁白 */
+  dialogue: string;
+  /** 字幕 */
+  subtitleText?: string;
+  /** 建议时长（毫秒） */
+  durationMs?: number;
+  /** 出场角色名（未建卡时是文本） */
+  characters?: string[];
+  /** 运镜 / 备注 */
+  notes?: string;
+}
+
+export interface ScriptBreakdownResult {
+  scriptId: string;
+  version: number;
+  /** 拆出的镜头列表 */
+  shots: ShotBreakdownItem[];
+  /** 可选：后端返回的生成任务 id（若走 generations 体系） */
+  generationId?: string | null;
+  /** 模型 / Provider 信息（用于在 UI 显示成本与模型来源） */
+  providerId?: string;
+  modelId?: string;
+}
+
+/** 数据复盘：单条指标记录 */
+export type AnalyticsPlatform = 'douyin' | 'kuaishou' | 'bilibili' | 'xhs' | 'youtube' | 'other';
+
+export interface AnalyticsRecord {
+  id: string;
+  projectId: string;
+  episodeId: string | null;
+  publishRecordId: string | null;
+  platform: AnalyticsPlatform;
+  accountAlias: string;
+  /** 统计日期（YYYY-MM-DD） */
+  statDate: string;
+  plays: number;
+  likes: number;
+  comments: number;
+  shares: number;
+  favorites: number;
+  newFans: number;
+  note: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** 聚合结果（按项目/平台/账号/日期） */
+export interface AnalyticsAggregate {
+  projectId: string;
+  projectName?: string;
+  platform: AnalyticsPlatform | 'all';
+  accountAlias: string | 'all';
+  /** 时间区间 */
+  fromDate: string;
+  toDate: string;
+  totalPlays: number;
+  totalLikes: number;
+  totalComments: number;
+  totalShares: number;
+  totalFavorites: number;
+  totalNewFans: number;
+  recordCount: number;
+  /** 派生指标 */
+  engagementRate: number;
+  likeRate: number;
+  shareRate: number;
+}
+
+/** 提示词模板：剧本拆镜头 / 分镜 / 审核 等 */
+export type PromptTemplateKind = 'script_breakdown' | 'storyboard' | 'review' | 'custom';
+
+export interface PromptTemplate {
+  id: string;
+  kind: PromptTemplateKind;
+  name: string;
+  /** 模板正文（可含 {{variable}} 占位符） */
+  body: string;
+  /** 模板中可替换的变量说明 */
+  variables: Array<{ name: string; label: string; required: boolean; example?: string }>;
+  /** 是否内置模板（内置不可删） */
+  builtin: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** 前端适配层：把剧本/指标/模板接口集中在这里，后端未就绪时返回空集合或抛错 */
+export const v03Api = {
+  // ---------- 剧本 ----------
+  listScripts: (projectId: string) => api.get<{ items: Script[] }>(`/api/projects/${encodeURIComponent(projectId)}/scripts`).then((r) => r.items ?? []),
+  createScript: (projectId: string, input: { title: string; episodeId?: string | null; content?: string }) =>
+    api.post<Script>(`/api/projects/${encodeURIComponent(projectId)}/scripts`, input),
+  getScript: (scriptId: string) => api.get<Script & { versions: ScriptVersion[] }>(`/api/scripts/${encodeURIComponent(scriptId)}`),
+  patchScript: (scriptId: string, patch: { title?: string; episodeId?: string | null }) => api.patch<Script>(`/api/scripts/${encodeURIComponent(scriptId)}`, patch),
+  deleteScript: (scriptId: string) => api.del(`/api/scripts/${encodeURIComponent(scriptId)}`),
+  /** 新增一个版本（只追加，不覆盖旧版本） */
+  appendScriptVersion: (scriptId: string, input: { content: string; note?: string }) =>
+    api.post<ScriptVersion>(`/api/scripts/${encodeURIComponent(scriptId)}/versions`, input),
+  /** 把指定版本一键拆成镜头；后端可同步落库 shots，也可只返回结构化结果由前端确认后导入 */
+  breakdownScript: (scriptId: string, input: { version?: number; providerId?: string; modelId?: string; autoImport?: boolean }) =>
+    api.post<ScriptBreakdownResult>(`/api/scripts/${encodeURIComponent(scriptId)}/breakdown`, input),
+
+  // ---------- 数据复盘 ----------
+  listAnalytics: (query: { projectId?: string; platform?: AnalyticsPlatform; accountAlias?: string; fromDate?: string; toDate?: string; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (query.projectId) qs.set('projectId', query.projectId);
+    if (query.platform) qs.set('platform', query.platform);
+    if (query.accountAlias) qs.set('accountAlias', query.accountAlias);
+    if (query.fromDate) qs.set('fromDate', query.fromDate);
+    if (query.toDate) qs.set('toDate', query.toDate);
+    if (query.limit) qs.set('limit', String(query.limit));
+    return api.get<{ items: AnalyticsRecord[] }>(`/api/analytics?${qs.toString()}`).then((r) => r.items ?? []);
+  },
+  createAnalytics: (input: Omit<AnalyticsRecord, 'id' | 'createdAt' | 'updatedAt'>) => api.post<AnalyticsRecord>('/api/analytics', input),
+  patchAnalytics: (id: string, patch: Partial<Omit<AnalyticsRecord, 'id' | 'projectId' | 'createdAt' | 'updatedAt'>>) =>
+    api.patch<AnalyticsRecord>(`/api/analytics/${encodeURIComponent(id)}`, patch),
+  deleteAnalytics: (id: string) => api.del(`/api/analytics/${encodeURIComponent(id)}`),
+  aggregateAnalytics: (query: { projectId?: string; fromDate?: string; toDate?: string }) => {
+    const qs = new URLSearchParams();
+    if (query.projectId) qs.set('projectId', query.projectId);
+    if (query.fromDate) qs.set('fromDate', query.fromDate);
+    if (query.toDate) qs.set('toDate', query.toDate);
+    return api.get<{ items: AnalyticsAggregate[] }>(`/api/analytics/aggregate?${qs.toString()}`).then((r) => r.items ?? []);
+  },
+
+  // ---------- 提示词模板 ----------
+  listPromptTemplates: (kind?: PromptTemplateKind) => {
+    const qs = kind ? `?kind=${encodeURIComponent(kind)}` : '';
+    return api.get<{ items: PromptTemplate[] }>(`/api/prompt-templates${qs}`).then((r) => r.items ?? []);
+  },
+  createPromptTemplate: (input: Omit<PromptTemplate, 'id' | 'builtin' | 'createdAt' | 'updatedAt'>) =>
+    api.post<PromptTemplate>('/api/prompt-templates', input),
+  patchPromptTemplate: (id: string, patch: Partial<Omit<PromptTemplate, 'id' | 'builtin' | 'createdAt' | 'updatedAt'>>) =>
+    api.patch<PromptTemplate>(`/api/prompt-templates/${encodeURIComponent(id)}`, patch),
+  deletePromptTemplate: (id: string) => api.del(`/api/prompt-templates/${encodeURIComponent(id)}`),
+};
+
+export const PLATFORM_LABEL: Record<AnalyticsPlatform, string> = {
+  douyin: '抖音',
+  kuaishou: '快手',
+  bilibili: 'B站',
+  xhs: '小红书',
+  youtube: 'YouTube',
+  other: '其他',
+};
+
+export const TEMPLATE_KIND_LABEL: Record<PromptTemplateKind, string> = {
+  script_breakdown: '剧本拆镜头',
+  storyboard: '分镜生成',
+  review: '审核',
+  custom: '自定义',
+};
+
 export class ApiError extends Error {
   constructor(
     message: string,
