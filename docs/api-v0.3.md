@@ -128,7 +128,7 @@ episodes          1─n scripts（scripts.episode_id 可空，绑定分集后导
 | PATCH | `/api/prompt-templates/:id` | 部分字段 | `PromptTemplate`；`builtin=true` 行拒绝 PATCH（403） |
 | DELETE | `/api/prompt-templates/:id` | — | `204`；`builtin=true` 行拒绝（403） |
 
-内置模板：后端启动时把 `providers/src/prompts/index.ts` 的 `BUILTIN_PROMPT_TEMPLATES` 同步到表中（按 id upsert），保证前端始终能列出三个内置模板。
+内置模板：后端启动时把 `providers/src/prompts/index.ts` 的 `BUILTIN_PROMPT_TEMPLATES` 同步到表中（按 id upsert），保证前端始终能列出三个内置模板。内置模板 id 为 `script_breakdown_v1` / `storyboard_v1` / `review_v1`。
 
 ---
 

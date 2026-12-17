@@ -447,9 +447,11 @@ export const v03Api = {
   patchAnalytics: (id: string, patch: Partial<Omit<AnalyticsRecord, 'id' | 'projectId' | 'createdAt' | 'updatedAt'>>) =>
     api.patch<AnalyticsRecord>(`/api/analytics/${encodeURIComponent(id)}`, patch),
   deleteAnalytics: (id: string) => api.del(`/api/analytics/${encodeURIComponent(id)}`),
-  aggregateAnalytics: (query: { projectId?: string; fromDate?: string; toDate?: string }) => {
+  aggregateAnalytics: (query: { projectId?: string; platform?: AnalyticsPlatform; accountAlias?: string; fromDate?: string; toDate?: string }) => {
     const qs = new URLSearchParams();
     if (query.projectId) qs.set('projectId', query.projectId);
+    if (query.platform) qs.set('platform', query.platform);
+    if (query.accountAlias) qs.set('accountAlias', query.accountAlias);
     if (query.fromDate) qs.set('fromDate', query.fromDate);
     if (query.toDate) qs.set('toDate', query.toDate);
     return api.get<{ items: AnalyticsAggregate[] }>(`/api/analytics/aggregate?${qs.toString()}`).then((r) => r.items ?? []);

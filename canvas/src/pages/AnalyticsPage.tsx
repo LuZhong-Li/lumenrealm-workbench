@@ -201,6 +201,8 @@ export function AnalyticsPage() {
         }),
         v03Api.aggregateAnalytics({
           projectId: filterProjectId || undefined,
+          platform: filterPlatform || undefined,
+          accountAlias: filterAccount || undefined,
           fromDate,
           toDate,
         }),

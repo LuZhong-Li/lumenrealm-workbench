@@ -248,7 +248,7 @@ function BreakdownPanel({
         </button>
         <span className="dim">已选 {selected.size} 条</span>
         {result.providerId && <span className="chip">{result.providerId}{result.modelId ? ` / ${result.modelId}` : ''}</span>}
-        {result.generationId && <span className="chip ok">已入任务队列</span>}
+        {result.generationId && <span className="chip ok">已生成拆解记录</span>}
       </div>
       <div className="col gap-6" style={{ maxHeight: 360, overflow: 'auto' }}>
         {result.shots.map((s) => (
@@ -409,20 +409,11 @@ export function ScriptView() {
     if (!confirm(`将在「${activeScript.title}」所属分集下追加 ${items.length} 个镜头，确认继续？`)) return;
     setBusy(true);
     try {
-      for (const item of items) {
-        await api.post(`/api/episodes/${activeScript.episodeId}/shots`, {
-          title: item.title || `镜头 ${item.index}`,
-          scriptText: item.scriptText ?? '',
-          prompt: item.prompt ?? '',
-          dialogue: item.dialogue ?? '',
-          subtitleText: item.subtitleText ?? '',
-          durationMs: item.durationMs ?? 5000,
-          notes: item.notes ?? '',
-        });
-      }
+      // 走后端 autoImport 事务路径，由后端统一标脏
+      const result = await v03Api.breakdownScript(activeScript.id, { version: activeScript.currentVersion, autoImport: true });
       await ws.refresh();
       setBreakdown(null);
-      ws.setNotice({ text: `已导入 ${items.length} 个镜头到分镜列表`, kind: 'info' });
+      ws.setNotice({ text: `已导入 ${result.shots.length} 个镜头到分镜列表`, kind: 'info' });
     } catch (err) {
       ws.setNotice({ text: `导入失败：${errorMessage(err)}`, kind: 'error' });
     } finally {
