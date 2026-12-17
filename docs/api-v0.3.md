@@ -3,7 +3,11 @@
 本文件列出前端二期（v0.3）依赖的 HTTP 接口，供后端在 `feat/v0.3-backend` 分支对齐实现。
 风格与一期一致：全部 `/api` 前缀，JSON 请求/响应，主键为带前缀字符串 ID，时间为 ISO-8601 UTC 字符串。
 
-> 后端如已有 `docs/api-v0.3.md`，以那份为准；本清单由前端适配层 `canvas/src/api.ts` 的 `v03Api` 反向推出。
+> 后端已在 `feat/v0.3-backend@b7ea5a9` 落地一份 `docs/api-v0.3.md`，以后端为准；本清单由前端适配层 `canvas/src/api.ts` 的 `v03Api` 反向推出。
+>
+> **联调状态（2026-12-17）**：前端 `34d1f2b` 与后端 `b7ea5a9` 已在本地合并树中通过 19/20 项 HTTP 冒烟断言（剧本 CRUD / 拆镜头 + autoImport / 指标 CRUD + 过滤 + 聚合 / 提示词模板 / 错误码）。
+>
+> 已知后端缺陷（不在前端修复）：`backend/src/app.ts` import 了 `syncBuiltinPromptTemplates` 但未在 `buildApp` 中调用，导致首次启动时 `GET /api/prompt-templates` 返回空数组（仅自定义模板可见）。建议后端在 `buildApp` 中、所有路由注册之前调用 `syncBuiltinPromptTemplates(ctx.db)`。前端 `AnalyticsPage`/`ScriptView` 内置模板兜底来自 `providers/src/prompts/index.ts` 的 `BUILTIN_PROMPT_TEMPLATES`，不受此缺陷影响。
 
 ---
 
