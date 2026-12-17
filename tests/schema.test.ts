@@ -12,9 +12,9 @@ const NOW = '2026-01-01T00:00:00.000Z';
 
 test('迁移：初始表结构全部创建，且只应用一次', () => {
   const db = openDatabase(':memory:');
-  assert.deepEqual(migrate(db), [1, 2]);
+  assert.deepEqual(migrate(db), [1, 2, 3]);
   assert.deepEqual(migrate(db), []);
-  assert.equal(currentSchemaVersion(db), 2);
+  assert.equal(currentSchemaVersion(db), 3);
 
   const publishCols = (db.prepare('PRAGMA table_info(publish_records)').all() as Array<{ name: string }>).map((c) => c.name);
   assert.ok(publishCols.includes('cover_asset_id'), '002 迁移应添加 cover_asset_id');

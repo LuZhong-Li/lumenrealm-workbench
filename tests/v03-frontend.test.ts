@@ -8,7 +8,7 @@ test('v0.3 frontend: 剧本 CRUD + 拆镜头 autoImport', async (t) => {
 
   // 建项目
   const proj = await api(app, 'POST', '/api/projects', { name: '测试项目', aspectRatio: '16:9', width: 1920, height: 1080, fps: 24 });
-  assert.equal(proj.status, 200);
+  assert.equal(proj.status, 201);
   const projectId = proj.body.id;
 
   // 建剧本
@@ -40,6 +40,7 @@ test('v0.3 frontend: 指标 CRUD + 过滤 + 聚合', async (t) => {
   t.after(cleanup);
 
   const proj = await api(app, 'POST', '/api/projects', { name: '指标项目', aspectRatio: '16:9', width: 1920, height: 1080, fps: 24 });
+  assert.equal(proj.status, 201);
   const projectId = proj.body.id;
 
   const today = new Date().toISOString().slice(0, 10);
